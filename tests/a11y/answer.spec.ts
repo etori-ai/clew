@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import type { ConversationInput } from '@clew/contracts';
+import type { ConversationInput, MessageMeta, Thread } from '@clew/contracts';
 import {
   announcements,
   composer,
@@ -326,6 +326,87 @@ test.describe('the cards in a conversation', () => {
     await folded.click();
     await expect(log.getByText('Brandskydd', { exact: true })).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
+  });
+
+  /**
+   * "Ändrat sedan svaret" (the product owner, 2026-12-21): an answer's card read again as the person that counts
+   * differently now than the answer's own entry for its read (`MessageMeta.evidence`) says so over its rows, with both
+   * counts and both times, each with its day where the two fall on different days. An answer without `evidence` says
+   * nothing, whatever its read counts now.
+   */
+  const withEvidence = (
+    evidence: Record<string, NonNullable<MessageMeta['evidence']>>,
+    at: Record<string, string> = {},
+  ): Thread => ({
+    ...competenceConversation,
+    messages: competenceConversation.messages.map(m => ({
+      ...m,
+      createdAt: at[m.id] ?? m.createdAt,
+      ...(evidence[m.id] ? { meta: { ...m.meta, evidence: evidence[m.id] } } : {}),
+    })),
+  });
+  const changedBadge = (log: Locator) => log.getByText('Ändrat sedan svaret', { exact: true });
+  const changedLine = (log: Locator) => log.getByText(/^Lästes om /);
+
+  test('Ändrat sedan svaret stands over the newest answer’s card where its read counts differently now, with the days when they differ; an older answer without evidence says nothing', async ({
+    page,
+    api,
+  }) => {
+    api.competenceTypes = competenceTypes();
+    // Written the afternoon before; the read is made at the suite's clock, 09:00 on 4 November.
+    const before = '2026-11-03T14:30:00.000Z';
+    api.threads = [
+      ...api.threads,
+      withEvidence(
+        { k4: [{ capability: 'competence.attention', input: {}, rows: 3 }] },
+        { k1: before, k2: before, k3: before, k4: before },
+      ),
+    ];
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    const maria = log.getByRole('link', { name: 'Maria Källström', exact: true });
+    await expect(maria).toBeVisible();
+    await expect(changedBadge(log)).toBeVisible();
+    await expect(changedLine(log)).toHaveText(
+      'Lästes om 4 nov. 2026 kl. 9:00 och har 4 krav som inte uppfylls. När svaret skrevs 3 nov. 2026 kl. 15:30 var de 3.',
+    );
+    expect((await changedLine(log).boundingBox())!.y).toBeLessThan((await maria.boundingBox())!.y);
+    // The answer's words stand as they were written.
+    await expect(log.getByText('Maria Källströms brandskydd går ut 20 januari 2027.', { exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+    // The older answer kept no evidence: unfolded, its card says nothing of a change.
+    const folded = log.getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 rader', exact: true });
+    await folded.click();
+    await expect(log.getByText('Brandskydd', { exact: true })).toBeVisible();
+    await expect(changedBadge(log)).toHaveCount(1);
+  });
+
+  test('Ändrat sedan svaret stands over an older answer’s card once it is unfolded; the newest without evidence says nothing', async ({
+    page,
+    api,
+  }) => {
+    api.competenceTypes = competenceTypes();
+    api.threads = [
+      ...api.threads,
+      withEvidence({ k2: [{ capability: 'competence.holdings', input: { person: 'anna.lindqvist' }, rows: 5 }] }),
+    ];
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    await expect(log.getByRole('link', { name: 'Maria Källström', exact: true })).toBeVisible();
+    await expect(changedBadge(log)).toHaveCount(0);
+    const name = 'Mina kompetenser · Kompetens · 1 av 6 rader';
+    const folded = log.getByRole('button', { name, exact: true });
+    await folded.click();
+    const row = log.getByText('Brandskydd', { exact: true });
+    await expect(row).toBeVisible();
+    await expect(changedBadge(log)).toHaveCount(1);
+    await expect(changedLine(log)).toHaveText(
+      'Lästes om kl. 9:00 och har 6 kompetenser. När svaret skrevs kl. 9:00 var de 5.',
+    );
+    expect((await changedLine(log).boundingBox())!.y).toBeLessThan((await row.boundingBox())!.y);
+    // The fold's name is what it was: the mark is in the card, never in its line.
+    await expect(folded).toHaveAccessibleName(name);
+    await expectNoAxeViolations(page);
   });
 });
 

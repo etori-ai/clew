@@ -94,6 +94,19 @@ assistants. The aim is that they meet the new parts through what they already kn
    an input. An answer written before this draws as the step before had it. Still as before: a folded read's line
    counts in rows until the read is the one drawn open, the pane and the conversation's page draw one view, and
    nothing says that a read has changed since the answer was written.
+   **Amended 2026-12-21 (the product owner, "Bygg 'Ändrat sedan svaret'"): a read that counts differently now says
+   so.** A read under an answer is made again as the person who looks, while the answer's words stand as written;
+   the review had found an answer that said "0 rader" over a card that said "1 sjukanmälan". Where the read made now
+   counts another number of rows than the turn recorded, the badge "Ändrat sedan svaret" and one line stand over its
+   rows: when it was read again and how many it has, in the view's own noun, and how many there were when the answer
+   was written, each time with its day where the days differ. On Start in every read's fold, on the conversation's
+   page in the answer's card. It is said only where the two counts are of the same thing: the answer kept this very
+   read (the same capability and input) with its count, and a connected system made it, which is never told that a
+   model reads. A read of Clew's own is kept with `modelScope` and never compared, since a list that joins other
+   systems leaves out what an administrator has closed to the assistant (D122 item 4). An equal count says nothing,
+   since it does not prove that the rows are the same; neither does a read that failed, a view without rows, or an
+   answer written before its reads were kept. The line stands inside the read, so the fold the person opened does
+   not move. Nothing refreshes the answer: "Uppdatera svaret" waits for a decision of its own.
 10. **A conversation is found under Samtal in the row of pages.** The shell lists no latest conversations. The pane
     continues the person's latest conversation about its subject by itself.
 11. **A phone has no pane**: the corner's button leads to the conversation's page with the subject beside it.

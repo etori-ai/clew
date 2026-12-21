@@ -6,12 +6,14 @@ import { evidenceOf, type EvidenceRequest } from '../../apps/server/src/assistan
  * What an answer rests on, read by read (`MessageMeta.evidence`; the product owner, 2026-12-21): the pure rule that
  * makes the entries of the reads a turn asked for. One entry a request, in the order first made; the same request once;
  * a failure never in place of an answer; an input only of a read that declares its view, as a plain record short enough
- * to keep. The turn's scenarios are in `conversation.test.ts`.
+ * to keep; `modelScope` on an answer no connected system made. The turn's scenarios are in `conversation.test.ts`.
  */
+/** A day of a schedule, a connected system's read: its count is the person's own. */
 const day = (input: unknown, outcome?: EvidenceRequest['outcome']): EvidenceRequest => ({
   capability: 'schema.day',
   input,
   declared: true,
+  connected: true,
   ...(outcome ? { outcome } : {}),
 });
 const answered = (rows?: number) => (rows === undefined ? {} : { rows });
@@ -22,9 +24,15 @@ describe('what an answer rests on (evidenceOf)', () => {
     expect(
       evidenceOf([
         day({ day: '2027-03-15' }, answered(3)),
-        { capability: 'schema.note', input: { day: '2027-03-15' }, declared: false, outcome: answered(2) },
+        {
+          capability: 'schema.note',
+          input: { day: '2027-03-15' },
+          declared: false,
+          connected: true,
+          outcome: answered(2),
+        },
         day({ day: '2027-03-16' }, answered(0)),
-        { capability: 'schema.text', input: {}, declared: true, outcome: answered() },
+        { capability: 'schema.text', input: {}, declared: true, connected: true, outcome: answered() },
       ]),
     ).toEqual([
       { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
@@ -93,6 +101,7 @@ describe('what an answer rests on (evidenceOf)', () => {
       capability: 'schema.note',
       input,
       declared: false,
+      connected: true,
       outcome: answered(rows),
     });
     expect(evidenceOf([note({ a: 1, b: 2 }, 1), note({ a: 2 }, 5), note({ b: 2, a: 1 }, 3)])).toEqual([
@@ -142,6 +151,52 @@ describe('what an answer rests on (evidenceOf)', () => {
       { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 2 },
       { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 1 },
     ]);
+  });
+
+  test('an answer of a read of Clew’s own, made in process, counts what the assistant may have; a connected system’s answer and a failure say nothing of it', () => {
+    /** Clew's own search, made in process: what it lists leaves out the sources closed to the assistant (D122 item 4). */
+    const search = (input: unknown, outcome: EvidenceRequest['outcome']): EvidenceRequest => ({
+      capability: 'clew.search',
+      input,
+      declared: true,
+      connected: false,
+      outcome,
+    });
+    expect(
+      evidenceOf([
+        search({ query: 'fall' }, answered(2)),
+        day({ day: '2027-03-15' }, answered(3)),
+        search({ query: 'ras' }, failed),
+        {
+          capability: 'clew.note',
+          input: { day: '2027-03-15' },
+          declared: false,
+          connected: false,
+          outcome: answered(),
+        },
+      ]),
+    ).toEqual([
+      { capability: 'clew.search', input: { query: 'fall' }, rows: 2, modelScope: true },
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+      { capability: 'clew.search', failed: true },
+      // A read that keeps neither an input nor a count is still marked as made in process.
+      { capability: 'clew.note', modelScope: true },
+    ]);
+  });
+
+  test('the same request made again is the answer it shows, with that answer’s scope; a failure in process lends it none', () => {
+    const at = { day: '2027-03-15' };
+    const own = (outcome: EvidenceRequest['outcome']): EvidenceRequest => ({ ...day(at, outcome), connected: false });
+    // Answered by a connected system and then in process: the later answer stands, and is of what the assistant may have.
+    expect(evidenceOf([day(at, answered(3)), own(answered(4))])).toEqual([
+      { capability: 'schema.day', input: at, rows: 4, modelScope: true },
+    ]);
+    // Answered in process and then by a connected system, then failed in process: the connected system's answer stands.
+    expect(evidenceOf([own(answered(4)), day(at, answered(3)), own(failed)])).toEqual([
+      { capability: 'schema.day', input: at, rows: 3 },
+    ]);
+    // Only failed in process: a failure, and nothing more.
+    expect(evidenceOf([own(failed), own(failed)])).toEqual([{ capability: 'schema.day', failed: true }]);
   });
 
   test('at most EVIDENCE_MAX entries, the first ones; the request the answer’s view was read with is kept among them', () => {

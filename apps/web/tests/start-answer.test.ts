@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { ThreadMessage } from '@clew/contracts';
+import type { ThreadMessage, View } from '@clew/contracts';
 import {
   answerEyebrow,
+  answeredRows,
+  changedSince,
   groundsOf,
   namedItems,
   newestExchange,
@@ -442,6 +444,83 @@ describe('two reads’ inputs', () => {
     expect(sameInput({ a: 1 }, { a: 2 })).toBe(false);
     expect(sameInput({ a: 1 }, { a: 1, b: 1 })).toBe(false);
     expect(sameInput({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
+  });
+});
+
+describe('Ändrat sedan svaret (the product owner, 2026-12-21)', () => {
+  const read = { capability: 'hr.whoIsOn', input: { unit: 'avd-4', day: '2026-11-04' } };
+  /** The read made again as the person: a table of schedules, its rows where the view says. */
+  const table: View = {
+    kind: 'table',
+    title: 'name',
+    noun: { one: 'schemalagd', other: 'schemalagda' },
+    fields: [{ key: 'name', label: 'Namn' }],
+  };
+  const answeredNow = (n: number, view: View = table) => ({
+    view,
+    output: { rows: Array.from({ length: n }, (_, i) => ({ name: `Person ${i + 1}` })) },
+  });
+  const WRITTEN = '2026-11-04T08:00:00.000Z';
+  const READ_AT = Date.parse('2026-11-04T13:05:00.000Z');
+
+  test('a read that counts differently now than the answer’s own entry for it says both counts, the now in the view’s word', () => {
+    const meta = { evidence: [{ ...read, rows: 3 }] };
+    expect(answeredRows(meta, read)).toBe(3);
+    expect(changedSince(answeredRows(meta, read), answeredNow(2), READ_AT, WRITTEN)).toEqual({
+      now: '2 schemalagda',
+      then: '3',
+    });
+    // The other way too, and a count of one in the word for one.
+    expect(changedSince(0, answeredNow(1), READ_AT, WRITTEN)).toEqual({ now: '1 schemalagd', then: '0' });
+  });
+
+  test('an equal count says nothing: it does not prove that nothing changed', () => {
+    expect(changedSince(2, answeredNow(2), READ_AT, WRITTEN)).toBeNull();
+  });
+
+  test('an answer without evidence, or without an entry for this read, claims nothing', () => {
+    expect(answeredRows(undefined, read)).toBeUndefined();
+    expect(answeredRows({ reads: [{ capability: 'hr.whoIsOn', rows: 3 }] }, read)).toBeUndefined();
+    expect(answeredRows({ evidence: [{ capability: 'hr.absenceOverview', input: read.input, rows: 3 }] }, read)).toBe(
+      undefined,
+    );
+    expect(changedSince(undefined, answeredNow(2), READ_AT, WRITTEN)).toBeNull();
+  });
+
+  test('an entry without a count, without its input, that failed, or whose count is the assistant’s and not the person’s, claims nothing', () => {
+    expect(answeredRows({ evidence: [read] }, read)).toBeUndefined();
+    expect(answeredRows({ evidence: [{ capability: read.capability, rows: 3 }] }, read)).toBeUndefined();
+    expect(answeredRows({ evidence: [{ ...read, rows: 3, failed: true }] }, read)).toBeUndefined();
+    expect(answeredRows({ evidence: [{ ...read, rows: 3, modelScope: true }] }, read)).toBeUndefined();
+  });
+
+  test('an entry asked with another value is another read; one whose keys stand in another order is this one', () => {
+    const other = { capability: read.capability, input: { unit: 'avd-4', day: '2026-11-03' }, rows: 3 };
+    expect(answeredRows({ evidence: [other] }, read)).toBeUndefined();
+    const reordered = { capability: read.capability, input: { day: '2026-11-04', unit: 'avd-4' }, rows: 3 };
+    expect(answeredRows({ evidence: [other, reordered] }, read)).toBe(3);
+  });
+
+  test('a read still on its way, one that failed, and a view that is not a list or a table say nothing', () => {
+    expect(changedSince(3, undefined, READ_AT, WRITTEN)).toBeNull();
+    expect(changedSince(3, { output: { rows: [] } }, READ_AT, WRITTEN)).toBeNull();
+    const detail: View = { kind: 'detail', title: 'name', fields: [{ key: 'name', label: 'Namn' }] };
+    expect(changedSince(3, answeredNow(2, detail), READ_AT, WRITTEN)).toBeNull();
+    // A list whose output does not hold its rows where the view says is not counted either.
+    expect(changedSince(3, { view: table, output: { items: [] } }, READ_AT, WRITTEN)).toBeNull();
+  });
+
+  test('each time says its day where the read was made on another day than the answer was written, in Swedish time', () => {
+    expect(changedSince(3, answeredNow(2), Date.parse('2026-11-05T07:30:00.000Z'), WRITTEN)).toEqual({
+      now: '2 schemalagda',
+      then: '3',
+      days: { now: '5 nov. 2026', then: '4 nov. 2026' },
+    });
+    // Ten past midnight in Stockholm is the next day there, though it is still the day before in UTC.
+    expect(changedSince(3, answeredNow(2), Date.parse('2026-11-04T23:10:00.000Z'), WRITTEN)?.days).toEqual({
+      now: '5 nov. 2026',
+      then: '4 nov. 2026',
+    });
   });
 });
 

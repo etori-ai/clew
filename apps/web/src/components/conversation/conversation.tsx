@@ -63,7 +63,7 @@ import { DeclaredView, viewCount } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
 import { consulting, type ConsultOnWay } from './turns';
 import { counted, reviewLabel, staleLabel } from '../views/panel-labels';
-import { groundsOf, type OtherRead } from '../../start-answer';
+import { answeredRows, changedSince, groundsOf, type Changed, type OtherRead } from '../../start-answer';
 import { useMarks, useObjectMark } from '../../marks';
 import { FigureLines } from './figure-line';
 import { ActionDialog } from '../work/action-dialog';
@@ -940,10 +940,36 @@ const embedRead = (view: Pick<ViewRef, 'capability' | 'input'>) => ({
   ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
   retry: false as const,
 });
+/** A time in a sentence, written as the transcript writes a message's time. */
+const ClockTime = ({ value }: { value: string }) => (
+  <Timestamp value={value} format="time" hasTooltip={false} type="inherit" color="inherit" />
+);
+/**
+ * Over a read drawn again under its answer, where it counts differently now than when the answer was written ("Ändrat
+ * sedan svaret"; the product owner, 2026-12-21, `changedSince`): the answer's words stay as they were written, and this
+ * line says that the rows under it were read again, when, and how many there were when the answer was written. Each
+ * time says its day where the two fall on different days. Ordinary text drawn with the rows it explains, so the log
+ * says it with them, once.
+ */
+function ChangedSince({ changed, readAt, at }: { changed: Changed; readAt: string; at: string }) {
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Badge variant="warning" label="Ändrat sedan svaret" />
+      <Text type="supporting">
+        {`Lästes om ${changed.days ? `${changed.days.now} ` : ''}kl. `}
+        <ClockTime value={readAt} />
+        {` och har ${changed.now}. När svaret skrevs ${changed.days ? `${changed.days.then} ` : ''}kl. `}
+        <ClockTime value={at} />
+        {` var de ${changed.then}.`}
+      </Text>
+    </HStack>
+  );
+}
 function ViewEmbed({
   view,
   rows,
   at,
+  answered,
   framed = true,
   headless = false,
   hrefFor,
@@ -953,6 +979,11 @@ function ViewEmbed({
   rows?: ViewRows | undefined;
   /** When the answer was written, which a figure line is said against. */
   at: string;
+  /**
+   * How many rows the answer's own read of this view answered when it was written, where that count can be laid beside
+   * the read made now (`answeredRows`): where the two differ, "Ändrat sedan svaret" stands over the rows (`changedSince`).
+   */
+  answered?: number | undefined;
   /** In a card of its own; a folded card is the card itself. */
   framed?: boolean;
   /**
@@ -1023,18 +1054,25 @@ function ViewEmbed({
   const showAll = more && (
     <Button size="sm" variant="secondary" label={`Visa alla ${rows!.count}`} onClick={() => setWhole(true)} />
   );
+  // Where the read counts differently now than when the answer was written, the line that says so stands over its rows.
+  const changed = changedSince(answered, read.data, read.dataUpdatedAt, at);
+  const mark = changed && (
+    <ChangedSince changed={changed} readAt={new Date(read.dataUpdatedAt).toISOString()} at={at} />
+  );
   const body = headless ? (
     <VStack gap={2}>
+      {mark}
       {drawn}
       <HStack gap={2} wrap="wrap">
         {showAll}
         {openPage}
       </HStack>
     </VStack>
-  ) : more ? (
+  ) : more || mark ? (
     <VStack gap={2}>
+      {mark}
       {drawn}
-      <HStack>{showAll}</HStack>
+      {more && <HStack>{showAll}</HStack>}
     </VStack>
   ) : (
     drawn
@@ -1057,12 +1095,15 @@ function ViewEmbed({
 function FoldedCard({
   card,
   at,
+  answered,
   animatedLayout,
   hrefFor,
   onShowAll,
 }: {
   card: Extract<AnswerCard, { kind: 'folded' }>;
   at: string;
+  /** What the answer counted of the card's read, to be laid beside the read made now (`answeredRows`). */
+  answered?: number | undefined;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
@@ -1087,7 +1128,15 @@ function FoldedCard({
         }
       >
         {asked && (
-          <ViewEmbed view={card.view} rows={card.rows} at={at} framed={false} hrefFor={hrefFor} onShowAll={onShowAll} />
+          <ViewEmbed
+            view={card.view}
+            rows={card.rows}
+            at={at}
+            answered={answered}
+            framed={false}
+            hrefFor={hrefFor}
+            onShowAll={onShowAll}
+          />
         )}
       </Collapsible>
     </Card>
@@ -1097,20 +1146,41 @@ function FoldedCard({
 function AnswerView({
   card,
   at,
+  answered,
   animatedLayout,
   hrefFor,
   onShowAll,
 }: {
   card: AnswerCard | undefined;
   at: string;
+  /** What the answer counted of the card's read, to be laid beside the read made now (`answeredRows`). */
+  answered?: number | undefined;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
   if (card?.kind === 'open')
-    return <ViewEmbed view={card.view} rows={card.rows} at={at} hrefFor={hrefFor} onShowAll={onShowAll} />;
+    return (
+      <ViewEmbed
+        view={card.view}
+        rows={card.rows}
+        at={at}
+        answered={answered}
+        hrefFor={hrefFor}
+        onShowAll={onShowAll}
+      />
+    );
   if (card?.kind === 'folded')
-    return <FoldedCard card={card} at={at} animatedLayout={animatedLayout} hrefFor={hrefFor} onShowAll={onShowAll} />;
+    return (
+      <FoldedCard
+        card={card}
+        at={at}
+        answered={answered}
+        animatedLayout={animatedLayout}
+        hrefFor={hrefFor}
+        onShowAll={onShowAll}
+      />
+    );
   return null;
 }
 /**
@@ -1132,6 +1202,7 @@ function ReadFold({
   open: initially,
   days,
   at,
+  answered,
   animatedLayout,
   hrefFor,
   onShowAll,
@@ -1142,6 +1213,11 @@ function ReadFold({
   open: boolean;
   days?: string | undefined;
   at: string;
+  /**
+   * What the answer counted of this read, to be laid beside the read made now (`answeredRows`): said over the rows once
+   * they are read, never in the fold's line, whose name does not change under the focus.
+   */
+  answered?: number | undefined;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
@@ -1170,7 +1246,16 @@ function ReadFold({
         }
       >
         {asked && (
-          <ViewEmbed view={view} rows={rows} at={at} framed={false} headless hrefFor={hrefFor} onShowAll={onShowAll} />
+          <ViewEmbed
+            view={view}
+            rows={rows}
+            at={at}
+            answered={answered}
+            framed={false}
+            headless
+            hrefFor={hrefFor}
+            onShowAll={onShowAll}
+          />
         )}
       </Collapsible>
     </Card>
@@ -1463,6 +1548,7 @@ export function AssistantTurn({
                 open={g.open}
                 days={g.days}
                 at={m.createdAt}
+                answered={answeredRows(m.meta, g.view)}
                 animatedLayout={animatedLayout}
                 hrefFor={viewHref}
                 onShowAll={() => onOpenView?.(g.view)}
@@ -1566,6 +1652,7 @@ export function AssistantTurn({
         <AnswerView
           card={card}
           at={m.createdAt}
+          answered={card && answeredRows(m.meta, card.view)}
           animatedLayout={animatedLayout}
           hrefFor={viewHref}
           onShowAll={() => onOpenView?.(m.meta!.view!)}

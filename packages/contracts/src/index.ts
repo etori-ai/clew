@@ -4551,12 +4551,19 @@ export const EVIDENCE_INPUT_MAX = 1000;
  * answered: opening it is a new read, made as the person who opens it, and the reference gives no access. Two reads of
  * one capability with different inputs are two of these; the same request made twice is one, and a failure never
  * stands in for a request that also answered.
+ *
+ * `modelScope` says the count is of what the assistant may have, which can be less than the person's own read holds:
+ * the read is one of Clew's own, made in process, where a capability that joins other systems' sources or work items
+ * leaves out those an administrator has closed to the assistant (D122 item 4, `RunContext.forModel`). Such a count is
+ * never compared with the person's read of today ("Ändrat sedan svaret"; the product owner, 2026-12-21). A connected
+ * system is never told that a model reads, so its count is the person's own.
  */
 export const EvidenceReadSchema = object({
   capability: Type.String({ maxLength: 120 }),
   input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   rows: Type.Optional(Type.Integer({ minimum: 0 })),
   failed: Type.Optional(Type.Literal(true)),
+  modelScope: Type.Optional(Type.Literal(true)),
 });
 export type EvidenceRead = Static<typeof EvidenceReadSchema>;
 export const MessageMetaSchema = object({

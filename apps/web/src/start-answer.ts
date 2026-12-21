@@ -1,6 +1,7 @@
-import type { EvidenceRead, MessageMeta, ThreadMessage, ViewRef } from '@clew/contracts';
+import { stockholmDate, viewRows } from '@clew/contracts';
+import type { EvidenceRead, MessageMeta, ThreadMessage, View, ViewRef } from '@clew/contracts';
 import { answerCard, type ViewRows } from './answer-card';
-import { shortDay } from './components/views/panel-labels';
+import { counted, shortDay } from './components/views/panel-labels';
 import { isSide } from './conversation-about';
 import { actedItems } from './receipt-state';
 
@@ -305,6 +306,63 @@ export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known:
     const days = daysOf(input);
     return days ? { ...ground, days } : ground;
   });
+}
+
+/**
+ * How many rows a read answered when the answer was written, where that count can be laid beside the same read made
+ * again as the person ("Ändrat sedan svaret"; the product owner, 2026-12-21): the answer's own entry for this very read
+ * (`MessageMeta.evidence`: the same capability, and the same input whatever the order of its keys), kept with its input
+ * and its count, that answered, and that counted what the person's own read holds (no `modelScope`). None where there
+ * is no such entry: an answer written before its reads were kept, or whose count is not the person's, claims nothing.
+ */
+export function answeredRows(
+  meta: MessageMeta | undefined,
+  read: Pick<ViewRef, 'capability' | 'input'>,
+): number | undefined {
+  const entry = meta?.evidence?.find(
+    e => e.capability === read.capability && !!e.input && sameInput(e.input, read.input),
+  );
+  return entry && !entry.failed && !entry.modelScope ? entry.rows : undefined;
+}
+
+/** What "Ändrat sedan svaret" says over a read drawn again under its answer (`changedSince`). */
+export interface Changed {
+  /** How many rows the read holds now, in the view's own word: "2 schemalagda". */
+  now: string;
+  /** How many it held when the answer was written: the bare number. */
+  then: string;
+  /** The day of each time, where the two fall on different days in Swedish time ("3 nov. 2026"); none on one day. */
+  days?: { now: string; then: string };
+}
+
+/** The day an instant falls on in Swedish time, or none for what is not an instant. */
+const swedishDay = (instant: string) => (Number.isNaN(Date.parse(instant)) ? undefined : stockholmDate(instant));
+
+/**
+ * Whether a read drawn again under its answer says "Ändrat sedan svaret", and what (the product owner, 2026-12-21),
+ * decided without reading anything: only where the answer kept a count of this very read that can be compared
+ * (`answered`, `answeredRows`), the read made now answered with a list or a table, and its count, measured as the turn
+ * measured it (`viewRows` of the view the read returned), differs from that count. A read still on its way, one that
+ * failed or was refused, a view that is not a list or a table, and an equal count say nothing: an equal count does not
+ * prove that nothing changed. `readAt` is when the read drawn now was made, `answeredAt` when the answer was written.
+ */
+export function changedSince(
+  answered: number | undefined,
+  read: { view?: View | undefined; output?: unknown } | undefined,
+  readAt: number,
+  answeredAt: string,
+): Changed | null {
+  if (answered === undefined || !read?.view) return null;
+  const now = viewRows(read.view, read.output)?.length;
+  if (now === undefined || now === answered) return null;
+  const noun = read.view.kind === 'table' || read.view.kind === 'list' ? read.view.noun : undefined;
+  const nowDay = Number.isFinite(readAt) ? swedishDay(new Date(readAt).toISOString()) : undefined;
+  const thenDay = swedishDay(answeredAt);
+  return {
+    now: counted(now, noun),
+    then: answered.toLocaleString('sv-SE'),
+    ...(nowDay && thenDay && nowDay !== thenDay ? { days: { now: shortDay(nowDay), then: shortDay(thenDay) } } : {}),
+  };
 }
 
 /**

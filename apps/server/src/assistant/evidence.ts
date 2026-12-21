@@ -13,6 +13,12 @@ export interface EvidenceRequest {
   input: unknown;
   /** The capability declares its view (D38): only such a read is drawn again from its input, so only it keeps one. */
   declared: boolean;
+  /**
+   * A connected system made the read, over the connector protocol (D21): it is never told that a model reads, so what
+   * it counts is what the person's own read counts. False for a read of Clew's own, made in process, and for one whose
+   * connector cannot be told: its count is of what the assistant may have (`EvidenceRead.modelScope`, D122 item 4).
+   */
+  connected: boolean;
   /** How many rows it answered where it answers rows (as `TurnRead` counts them), or that it failed. */
   outcome?: { rows?: number } | { failed: true };
 }
@@ -67,10 +73,11 @@ function keptInput(declared: boolean, input: unknown): Record<string, unknown> |
 /**
  * What an answer rests on, from the read requests of its turn in the order they were made. One entry a request, in the
  * place it was first made; the same request made again (the same capability with the same input, whatever the order of
- * its keys) is that entry. A request that answered is its last answer, with that answer's count and, where it is kept,
- * its input; one that only failed says so. A failure never stands in for an answer of the same request, before it or
- * after it, and two inputs of one capability are two entries. A request still running has none. At most `max`, the
- * first ones; when there are more, the request `keep` names (the one the answer's view was read with) is among them.
+ * its keys) is that entry. A request that answered is its last answer, with that answer's count, its input where it is
+ * kept, and `modelScope` unless a connected system made that answer; one that only failed says so, and nothing more. A
+ * failure never stands in for an answer of the same request, before it or after it, and two inputs of one capability
+ * are two entries. A request still running has none. At most `max`, the first ones; when there are more, the request
+ * `keep` names (the one the answer's view was read with) is among them.
  */
 export function evidenceOf(
   requests: readonly EvidenceRequest[],
@@ -95,6 +102,7 @@ export function evidenceOf(
           capability: answered.capability,
           ...(input ? { input } : {}),
           ...(rows !== undefined ? { rows } : {}),
+          ...(answered.connected ? {} : { modelScope: true as const }),
         },
       });
     } else if (made.some(r => r.outcome && 'failed' in r.outcome))

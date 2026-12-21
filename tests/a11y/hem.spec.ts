@@ -1129,6 +1129,138 @@ test.describe('Underlag in the answer on Start', () => {
     await expectNoAxeViolations(page);
   });
 
+  /**
+   * "Ändrat sedan svaret" (the product owner, 2026-12-21): a read drawn again under its answer that counts differently
+   * now than the answer's own entry for it says so over its rows, with both counts and both times. The answer's words,
+   * the fold's line and the rows stay as they are. The suite's clock stands still at 09:00 (`NOW`), so the read is made
+   * at the minute the answer was written; each time is written as the transcript writes a message's time ("9:00").
+   */
+  const changedBadge = (card: Locator) => underlag(card).getByText('Ändrat sedan svaret', { exact: true });
+  const changedLine = (card: Locator) => underlag(card).getByText(/^Lästes om /);
+  /** The live regions the line stands in, itself included: the transcript's log alone, which says it with its rows. */
+  const liveAround = (line: Locator) =>
+    line.locator(
+      'xpath=ancestor-or-self::*[@aria-live and @aria-live!="off" or @role="status" or @role="alert" or @role="log"]',
+    );
+
+  test('Ändrat sedan svaret: a read that counts differently now than the answer recorded says so over its rows, with both counts and both times', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [{ ...VIEW_EVIDENCE, rows: 3 }, WHO_EVIDENCE];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    const row = underlag(card).getByText('Anna Lindqvist').first();
+    await expect(row).toBeVisible();
+    await expect(changedBadge(card)).toBeVisible();
+    await expect(changedLine(card)).toHaveText(
+      'Lästes om kl. 9:00 och har 2 kontakter. När svaret skrevs kl. 9:00 var de 3.',
+    );
+    // Over the rows it explains, ordinary text in the log and in no live region of its own.
+    expect((await box(changedBadge(card))).y).toBeLessThan((await box(row)).y);
+    expect((await box(changedLine(card))).y).toBeLessThan((await box(row)).y);
+    await expect(liveAround(changedLine(card))).toHaveCount(1);
+    await expect(liveAround(changedLine(card))).toHaveAttribute('role', 'log');
+    // Nothing else changes: the answer's words, the fold's line and the way to the whole list stand as they were.
+    await expect(card.getByRole('log')).toContainText('Sök i telefonboken: 2 rader.');
+    await expect(fold(card)).toHaveAccessibleName('Sök i telefonboken · Telefonboken · 2 kontakter');
+    await expect(
+      underlag(card).getByRole('link', { name: 'Öppna hela listan: Sök i telefonboken', exact: true }),
+    ).toBeVisible();
+    // The other read counts as the answer did once it is unfolded: the mark stands over the phone book's rows alone.
+    await readFold(card, WHO).click();
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(changedBadge(card)).toHaveCount(1);
+    await expect(page).toHaveURL('/');
+    await expectNoAxeViolations(page);
+  });
+
+  test('Ändrat sedan svaret is not said where the counts are equal: an equal count proves nothing either way', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [VIEW_EVIDENCE, WHO_EVIDENCE];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    await readFold(card, WHO).click();
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(changedBadge(card)).toHaveCount(0);
+    await expect(changedLine(card)).toHaveCount(0);
+  });
+
+  test('Ändrat sedan svaret is not said where the answer’s count was of what the assistant may have, not of the person’s own read', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [{ ...VIEW_EVIDENCE, rows: 3, modelScope: true }];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(fold(card)).toHaveAccessibleName('Sök i telefonboken · Telefonboken · 2 kontakter');
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    await expect(changedBadge(card)).toHaveCount(0);
+    await expect(changedLine(card)).toHaveCount(0);
+  });
+
+  test('Ändrat sedan svaret in a folded read stands over its rows once the person unfolds it, and the fold’s name stays what it was under the focus', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [VIEW_EVIDENCE, { ...WHO_EVIDENCE, rows: 3 }];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    const named = 'Vem är på plats i dag? · Personalsystemet · 3 rader';
+    const who = readFold(card, named);
+    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    // Folded, nothing is read and nothing is said; the phone book's read counts as its answer did.
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    await expect(changedBadge(card)).toHaveCount(0);
+    await who.focus();
+    await page.keyboard.press('Enter');
+    await expect(who).toHaveAttribute('aria-expanded', 'true');
+    const row = underlag(card).getByText('Omar Haddad');
+    await expect(row).toBeVisible();
+    await expect(changedBadge(card)).toBeVisible();
+    await expect(changedLine(card)).toHaveText(
+      'Lästes om kl. 9:00 och har 2 schemalagda. När svaret skrevs kl. 9:00 var de 3.',
+    );
+    expect((await box(changedLine(card))).y).toBeLessThan((await box(row)).y);
+    // The trigger keeps the focus and its name: the mark is in the fold, never in its line.
+    await expect(who).toBeFocused();
+    await expect(who).toHaveAccessibleName(named);
+    await expect(page).toHaveURL('/');
+  });
+
+  test('at 320 px Ändrat sedan svaret over the open read and over an unfolded one reflows with nothing cut and no sideways scroll', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(narrow);
+    api.answerEvidence = [
+      { ...VIEW_EVIDENCE, rows: 3 },
+      { ...WHO_EVIDENCE, rows: 3 },
+    ];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    await readFold(card, 'Vem är på plats i dag? · Personalsystemet · 3 rader').click();
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(changedBadge(card)).toHaveCount(2);
+    for (const line of await changedLine(card).all()) await expect(line).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeViolations(page);
+  });
+
   test('a proposal answer’s week is drawn whole in the card, its days under the card’s heading, with no row that leads to the conversation for it', async ({
     page,
     api: _,

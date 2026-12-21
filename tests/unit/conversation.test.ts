@@ -4241,7 +4241,9 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
   const long = 'ord '.repeat(300);
   /**
    * A schedule as a connector: a day's shifts, a read that declares its view and takes the day; a note that declares
-   * none; and a swap of shifts the model may propose, which becomes a work item.
+   * none; and a swap of shifts the model may propose, which becomes a work item. It is registered in process, not built
+   * from a manifest, so the registry cannot tell it is a connected system: what it counted in a turn is marked as the
+   * assistant's count (`modelScope`), as a read of Clew's own is.
    */
   const schedule = (): Connector =>
     ({
@@ -4347,13 +4349,14 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
     const turn = await w.assistant.converse(hillevi, { text: 'Hur ser passen ut i veckan?' });
     const meta = answerOf(turn).meta!;
     expect(meta.evidence).toEqual([
-      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
-      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2 },
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3, modelScope: true },
+      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2, modelScope: true },
       // A read that declares no view is not drawn again from an input: it keeps none.
-      { capability: 'schema.note', rows: 2 },
+      { capability: 'schema.note', rows: 2, modelScope: true },
+      // A failure says only that.
       { capability: 'schema.day', failed: true },
       // An input longer than the limit is not kept.
-      { capability: 'schema.day', rows: 3 },
+      { capability: 'schema.day', rows: 3, modelScope: true },
     ]);
     // `reads` is as it was: every read, the same request each time it was made.
     const reads = [
@@ -4394,11 +4397,65 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
     const w = world({ generate: empty, extra: [schedule()] });
     const fallen = await w.assistant.converse(hillevi, { text: 'Vem är på plats?' });
     expect(fallen.assistant).toBe('unavailable');
+    // The schedule, in process, counts what the assistant may have; the HR system, reached over the protocol, does not.
     expect(answerOf(fallen).meta?.evidence).toEqual([
-      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3, modelScope: true },
       { capability: 'hr.whoIsOn', input: {}, rows: 4 },
     ]);
     expect(JSON.stringify(w.store.audit)).not.toContain('2027-03-15');
+  });
+
+  test('a read of Clew’s own counts what the assistant may have and says so; a connected system’s count is the person’s own and says nothing (D122 item 4)', async () => {
+    /** A source of the search with one hit, registered in process as the search's other tests do. */
+    const source = (id: string, label: string): Connector => ({
+      id,
+      kind: 'passthrough',
+      source: label,
+      areas: [],
+      capabilities: [
+        {
+          name: id + '.search',
+          kind: 'read',
+          title: 'Sök',
+          description: 'x',
+          input: {} as never,
+          output: {} as never,
+          model: false,
+          scope: {},
+          run: async () => ({
+            rows: [
+              { ref: id + '-1', kind: 'document', label: 'Rutin ur ' + label, snippet: 'Lyft inte.', source: label },
+            ],
+          }),
+        },
+      ],
+    });
+    const w = world({
+      generate: reading([
+        ['clew.search', { query: 'fall' }],
+        ['hr.whoIsOn', {}],
+      ]),
+    });
+    w.registry.register(source('intranet', 'Intranätet'));
+    w.registry.register(source('wiki', 'Wikin'));
+    w.registry.register(
+      searchConnector(searchUsecases({ sources: (a, o) => w.registry.searchSources(a, o), clock: w.deps.clock })),
+    );
+    w.registry.govern('intranet', { ...openGovernance(), toolsEnabled: false });
+    const turn = await w.assistant.converse(hillevi, { text: 'Vad gäller vid fall, och vem är på plats?' });
+    expect(answerOf(turn).meta?.evidence).toEqual([
+      // Clew's own search, in process, left out the source closed to the assistant: one hit of the person's two. It
+      // declares no view, so it keeps no input.
+      { capability: 'clew.search', rows: 1, modelScope: true },
+      // The HR system is reached over the protocol and is never told that a model reads.
+      { capability: 'hr.whoIsOn', input: {}, rows: 4 },
+    ]);
+    // The person's own reads, as opening them again makes them: the search counts both sources, the HR system four.
+    const actor = audiencedActorOf(hillevi);
+    expect(await w.registry.run<{ rows: unknown[] }>(actor, 'clew.search', { query: 'fall' })).toMatchObject({
+      rows: { length: 2 },
+    });
+    expect(await w.registry.run<{ rows: unknown[] }>(actor, 'hr.whoIsOn', {})).toMatchObject({ rows: { length: 4 } });
   });
 
   test('a turn stopped after its propose became a work item keeps what its answer rests on, the propose not among it', async () => {
@@ -4415,7 +4472,7 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
     // The work item the propose became is the answer, Clew's own words; the read before it is what the answer rests on.
     expect(answerOf(turn).meta).toMatchObject({ assistant: 'router', shape: 'forslag' });
     expect(answerOf(turn).meta?.evidence).toEqual([
-      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2 },
+      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2, modelScope: true },
     ]);
     expect(w.store.audit.at(-1)).toMatchObject({
       action: 'conversation.asked',
@@ -4434,7 +4491,7 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
     const w = world({ generate, extra: [schedule()] });
     const turn = await w.assistant.converse(hillevi, { text: 'Hur ser pers pass ut?' });
     expect(answerOf(turn).meta?.evidence).toEqual([
-      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3, modelScope: true },
     ]);
     // Per has another manager: the answer is about him, and nothing of it is sent, what it rests on least of all.
     w.moved.add('per');

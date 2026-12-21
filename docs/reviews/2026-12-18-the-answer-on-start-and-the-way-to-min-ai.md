@@ -26,8 +26,10 @@ so three things in the proposal are still not built: a read other than the one v
 one capability for different days are one row, and a row's count is in rows where the board has the list's own noun.
 Every read recorded for itself was built on 2026-12-21 ("Bygg steg 3", D138 item 9's third amendment): an answer
 keeps each read with its input where the read declares a view, and "Underlag" on Start draws each as a card that
-unfolds, the recorded view first and open, the others read only when unfolded. "Ändrat sedan svaret", a person's name
-in a row and the conversation page's changes are not built.
+unfolds, the recorded view first and open, the others read only when unfolded. "Ändrat sedan svaret" was built the same day
+(D138 item 9's fourth amendment): a badge and one line over a read's rows, on Start and on the conversation's page,
+only where the answer's count and today's are of the same read by a connected system. A person's name in a row, the
+conversation page's other changes and "Uppdatera svaret" are not built.
 
 The same day the gap in finding 3 was closed in the HR fixture, on the product owner's word after the second review:
 `hr.whoIsOn` declares a table of the day's shifts and a new read, `hr.absentToday` ("Frånvarande i dag"), a table of

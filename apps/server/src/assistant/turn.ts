@@ -287,10 +287,18 @@ export function turnRunner(
       emit({ type: 'step', step: { ...step, status: 'running' } });
       const proposed = info?.kind === 'propose' && !!deps.start;
       if (!proposed) turn.decisionContext.requireReview();
-      // A read's place among what the answer rests on is where it was asked, whenever it answers.
+      // A read's place among what the answer rests on is where it was asked, whenever it answers. A connected system is
+      // a connector `remoteConnector` built from a manifest, which always names its protocol (D60); any other read is
+      // taken as Clew's own, made in process, counting what the assistant may have (`EvidenceRead.modelScope`).
+      const found = proposed ? undefined : registry.find(name);
       const request: EvidenceRequest | undefined = proposed
         ? undefined
-        : { capability: name, input, declared: !!registry.find(name)?.capability.view };
+        : {
+            capability: name,
+            input,
+            declared: !!found?.capability.view,
+            connected: found !== undefined && found.connector.protocol !== undefined,
+          };
       if (request) asked.push(request);
       try {
         // A propose is never run as a read: asked for in a conversation it becomes a work item the person decides on,
