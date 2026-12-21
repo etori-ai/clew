@@ -1,0 +1,2 @@
+ALTER TABLE "assistant_mandate" ADD COLUMN "thread_id" text;--> statement-breakpoint
+ALTER TABLE "assistant_mandate" ADD CONSTRAINT "assistant_mandate_thread" CHECK ("assistant_mandate"."kind" = 'once' OR "assistant_mandate"."thread_id" IS NULL);

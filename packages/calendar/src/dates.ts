@@ -125,6 +125,6 @@ export const onOrAfterWeekday = (date: string, weekday: number) => {
   const d = Temporal.PlainDate.from(date);
   return d.add({ days: (weekday - d.dayOfWeek + 7) % 7 }).toString();
 };
-/** Local wall-clock string (YYYY-MM-DDTHH:MM) in Stockholm for an instant. */
-export const localClock = (instant: string) =>
-  Temporal.Instant.from(instant).toZonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'minute' });
+/** Local wall-clock string (YYYY-MM-DDTHH:MM, or with `second` YYYY-MM-DDTHH:MM:SS) in Stockholm for an instant. */
+export const localClock = (instant: string, smallestUnit: 'minute' | 'second' = 'minute') =>
+  Temporal.Instant.from(instant).toZonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit });

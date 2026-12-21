@@ -262,6 +262,7 @@ test('only a person with CSRF can delegate, and only the server binds a reviewed
   const routes = mandateRoutes({
     guard: protectedRoute(read),
     requestId: async () => 'a'.repeat(64),
+    item: async (_p, id) => ({ id, title: 'Trasig projektor' }),
     mandates: {
       list: async () => [],
       offers: async () => [],
@@ -298,10 +299,92 @@ test('only a person with CSRF can delegate, and only the server binds a reviewed
   const saved = await send(proposal);
   expect(saved.status).toBe(201);
   noStore(saved);
-  expect(granted).toEqual([['hillevi', { ...base, kind: 'once', requestId: 'a'.repeat(64) }]]);
+  // The work item is kept with the grant; the answer names it by its title and never carries its bare id field.
+  expect(granted).toEqual([['hillevi', { ...base, kind: 'once', threadId: 'case1', requestId: 'a'.repeat(64) }]]);
+  expect(await saved.json()).toEqual({
+    ...base,
+    kind: 'once',
+    requestId: 'a'.repeat(64),
+    id: 'mine',
+    createdAt: T0,
+    item: { id: 'case1', title: 'Trasig projektor' },
+  });
   for (const [as, status] of [
     ['hassan', 404],
     ['hillevi', 204],
   ] as const)
     expect((await routes.request(path + '/mine', { method: 'DELETE', headers: headers(as) })).status).toBe(status);
+});
+
+test('a one-off grant names its work item only while the person may read it, and never by its bare id', async () => {
+  const base = {
+    connector: 'desk',
+    capability: 'desk.createCase',
+    registrationId: '11111111-2222-3333-4444-555555555555',
+    mandateRevision: 'v1',
+    createdAt: T0,
+  };
+  const asked: [string, string][] = [];
+  const titles: Record<string, string> = { readable: 'Trasig projektor i sal 12', other: 'Lampa i korridoren' };
+  const routes = mandateRoutes({
+    guard: protectedRoute(read),
+    requestId: async () => 'a'.repeat(64),
+    // As the item's own page reads it: only an item the person may read now has a title here.
+    item: async (p, id) => {
+      asked.push([p.id, id]);
+      if (id === 'broken') throw new Error('store unavailable');
+      if (id === 'moved') return { id: 'elsewhere', title: 'Fel ärende' };
+      return titles[id] && p.id === 'hillevi' ? { id, title: titles[id] } : undefined;
+    },
+    mandates: {
+      list: async () => [
+        { ...base, id: 'm1', kind: 'once', requestId: '1'.repeat(64), threadId: 'readable' },
+        { ...base, id: 'm2', kind: 'once', requestId: '2'.repeat(64), threadId: 'readable' },
+        { ...base, id: 'm3', kind: 'once', requestId: '3'.repeat(64), threadId: 'other' },
+        { ...base, id: 'm4', kind: 'once', requestId: '4'.repeat(64), threadId: 'closed' },
+        { ...base, id: 'm5', kind: 'once', requestId: '5'.repeat(64), threadId: 'broken' },
+        { ...base, id: 'm6', kind: 'once', requestId: '6'.repeat(64), threadId: 'moved' },
+        { ...base, id: 'm7', kind: 'once', requestId: '7'.repeat(64) },
+        { ...base, id: 'm8', kind: 'ongoing' },
+      ],
+      offers: async () => [],
+      revoke: async () => false,
+      grant: async () => {
+        throw new Error('not here');
+      },
+    },
+  });
+  const listed = async (as: string) => {
+    const response = await routes.request('http://clew.test/assistant/mandates', { headers: headers(as) });
+    expect(response.status).toBe(200);
+    noStore(response);
+    return ((await response.json()) as { grants: Record<string, unknown>[] }).grants;
+  };
+  const mine = await listed('hillevi');
+  expect(mine.map(g => [g.id, g.item])).toEqual([
+    ['m1', { id: 'readable', title: 'Trasig projektor i sal 12' }],
+    ['m2', { id: 'readable', title: 'Trasig projektor i sal 12' }],
+    ['m3', { id: 'other', title: 'Lampa i korridoren' }],
+    ['m4', undefined],
+    ['m5', undefined],
+    ['m6', undefined],
+    ['m7', undefined],
+    ['m8', undefined],
+  ]);
+  for (const g of mine) expect(g).not.toHaveProperty('threadId');
+  // One read per work item, as the person who asks.
+  expect(asked).toEqual([
+    ['hillevi', 'readable'],
+    ['hillevi', 'other'],
+    ['hillevi', 'closed'],
+    ['hillevi', 'broken'],
+    ['hillevi', 'moved'],
+  ]);
+  // Someone who may not read the items is told nothing of them: no title, no id.
+  const theirs = await listed('hassan');
+  for (const g of theirs) {
+    expect(g).not.toHaveProperty('item');
+    expect(g).not.toHaveProperty('threadId');
+    expect(JSON.stringify(g)).not.toContain('readable');
+  }
 });

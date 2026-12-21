@@ -13,14 +13,19 @@ import {
 import { failure, InputError, privateHeaders, protectedRoute, type Env } from '../context';
 import { textOfAtMost } from '../bounded-body';
 
+/** A grant as the store keeps it: a one-off grant carries the id of the work item it was given on. */
+type Stored = MandateView & { threadId?: string };
+type Item = { id: string; title: string };
 interface Deps {
   mandates: {
-    list(person: AuthenticatedContext): Promise<MandateView[]>;
+    list(person: AuthenticatedContext): Promise<Stored[]>;
     offers(person: AuthenticatedContext): Promise<MandateOffer[]>;
-    grant(person: AuthenticatedContext, input: MandateInput): Promise<MandateView>;
+    grant(person: AuthenticatedContext, input: MandateInput): Promise<Stored>;
     revoke(person: AuthenticatedContext, id: string): Promise<boolean>;
   };
   requestId(person: AuthenticatedContext, input: OnceMandateInput): Promise<string>;
+  /** A work item as the person may read it now, the check its own page makes; undefined when they may not. */
+  item(person: AuthenticatedContext, id: string): Promise<Item | undefined>;
   guard?: MiddlewareHandler<Env>;
 }
 const ajv = addFormats(new Ajv());
@@ -28,7 +33,21 @@ const valid = ajv.compile<MandateInput>(MandateInputSchema);
 const once = ajv.compile<OnceMandateInput>(OnceMandateInputSchema);
 const path = '/assistant/mandates';
 
-export function mandateRoutes({ mandates, requestId, guard = protectedRoute() }: Deps) {
+export function mandateRoutes({ mandates, requestId, item, guard = protectedRoute() }: Deps) {
+  /**
+   * The grants as the person reads them: a one-off grant names its work item by its title while the person may read it,
+   * and nothing of it otherwise. The item's id leaves only with its title; a read that fails names nothing.
+   */
+  async function shown(person: AuthenticatedContext, stored: Stored[]): Promise<MandateView[]> {
+    const ids = [...new Set(stored.flatMap(g => (g.threadId ? [g.threadId] : [])))];
+    const items = new Map(
+      await Promise.all(ids.map(async id => [id, await item(person, id).catch(() => undefined)] as const)),
+    );
+    return stored.map(({ threadId, ...grant }) => {
+      const found = threadId ? items.get(threadId) : undefined;
+      return found && found.id === threadId ? { ...grant, item: { id: found.id, title: found.title } } : grant;
+    });
+  }
   const routes = new Hono<Env>();
   routes.onError((error, c) => failure(c, error));
   routes.use(path, guard);
@@ -36,7 +55,7 @@ export function mandateRoutes({ mandates, requestId, guard = protectedRoute() }:
   routes.get(path, async c => {
     const person = c.get('session').context;
     const [grants, offers] = await Promise.all([mandates.list(person), mandates.offers(person)]);
-    return c.json({ grants, offers }, 200, privateHeaders);
+    return c.json({ grants: await shown(person, grants), offers }, 200, privateHeaders);
   });
   routes.post(path, async c => {
     const person = c.get('session').context;
@@ -50,13 +69,15 @@ export function mandateRoutes({ mandates, requestId, guard = protectedRoute() }:
     }
     let input: MandateInput;
     if (once(body)) {
-      const { action: _action, threadId: _thread, ...scope } = body;
+      // The work item is kept with the grant so the list can name it; the digest binds the reviewed request.
+      const { action: _action, ...scope } = body;
       input = { ...scope, requestId: await requestId(person, body) };
     } else if (valid(body) && body.kind !== 'once') input = body;
     else throw new InputError('Ogiltigt mandat.');
     if (!valid(input) || (input.kind === 'period' && input.from! >= input.until!))
       throw new InputError('Kontrollera mandatets giltighetstid och uppgifter.');
-    return c.json(await mandates.grant(person, input), 201, privateHeaders);
+    const [saved] = await shown(person, [await mandates.grant(person, input)]);
+    return c.json(saved, 201, privateHeaders);
   });
   routes.delete(path + '/:id', async c => {
     const id = c.req.param('id') ?? '';

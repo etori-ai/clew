@@ -5931,18 +5931,34 @@ export interface MandateInput {
   mandateRevision: string;
   kind: MandateKind;
   requestId?: string;
+  /** The work item a one-off grant was given on (`once` only), kept so the person's list can name it; never sent back. */
+  threadId?: string;
   conversationId?: string;
   from?: number;
   until?: number;
 }
-export type MandateView = MandateInput & { id: string; createdAt: string; reserved?: boolean };
+export type MandateView = Omit<MandateInput, 'threadId'> & {
+  id: string;
+  createdAt: string;
+  reserved?: boolean;
+  /**
+   * A one-off grant's work item by its title, only while the person may read it now (the check its own page makes):
+   * absent for an item gone or closed to them, and for a grant saved before the item was kept.
+   */
+  item?: { id: string; title: string };
+};
 export type MandateOffer = Pick<MandateInput, 'connector' | 'capability' | 'registrationId' | 'mandateRevision'> & {
   title: string;
   source: string;
   kinds: MandateKind[];
 };
 export const MandateInputSchema = Type.Union([
-  object({ ...mandateAction, kind: Type.Literal('once'), requestId: Type.String({ pattern: '^[a-f0-9]{64}$' }) }),
+  object({
+    ...mandateAction,
+    kind: Type.Literal('once'),
+    requestId: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+    threadId: Type.Optional(id),
+  }),
   object({
     ...mandateAction,
     kind: Type.Literal('conversation'),
@@ -6473,7 +6489,7 @@ export const OnceMandateInputSchema = object({
 });
 export type OnceMandateInput = Static<typeof OnceMandateInputSchema>;
 export type MandateGrant =
-  (Omit<MandateInput, 'requestId' | 'kind'> & { kind: Exclude<MandateKind, 'once'> }) | OnceMandateInput;
+  (Omit<MandateInput, 'requestId' | 'threadId' | 'kind'> & { kind: Exclude<MandateKind, 'once'> }) | OnceMandateInput;
 export type PersonalMandates = { grants: MandateView[]; offers: MandateOffer[] };
 /** `POST /api/threads/:id/effect`: what the action would write with these rows and answers; nothing is written (D112). */
 export const EffectInput = object({

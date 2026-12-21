@@ -525,6 +525,11 @@ api.route(
   mandateRoutes({
     mandates,
     requestId: async (persona, input) => executionRequestId(await threads.mandateRequest(persona, input)),
+    // A one-off grant names its work item only while the person may read it now: the check the item's page makes.
+    item: async (persona, id) => {
+      const thread = await threadFor(persona, id);
+      return thread ? { id: thread.id, title: thread.title } : undefined;
+    },
   }),
 );
 /** What `@` can point at (`POST /api/objects`), with what is typed in the body, never in the address (`objects.ts`). */

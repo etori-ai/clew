@@ -1521,7 +1521,9 @@ export const assistantMemory = pgTable('assistant_memory', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });
 // A grant belongs to one registration and revision of one action. A one-off grant names the digest of
-// the approved intent, never the form values. An immutable grant id distinguishes a replacement after revocation.
+// the approved intent, never the form values, and the work item it was given on, so the person's list can name the
+// item while they may still read it (a grant saved before 0014 has none). No foreign key: an item that is gone leaves
+// the grant, which the list then says it cannot show. An immutable grant id distinguishes a replacement after revocation.
 export const assistantMandates = pgTable(
   'assistant_mandate',
   {
@@ -1538,6 +1540,7 @@ export const assistantMandates = pgTable(
     kind: text('kind').$type<MandateKind>().notNull(),
     conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'cascade' }),
     requestId: text('request_id'),
+    threadId: text('thread_id'),
     reservedBy: text('reserved_by'),
     from: timestamp('valid_from', { withTimezone: true }),
     until: timestamp('valid_until', { withTimezone: true }),
@@ -1552,6 +1555,7 @@ export const assistantMandates = pgTable(
       'assistant_mandate_once',
       sql`(${t.kind} = 'once') = (${t.requestId} IS NOT NULL) AND (${t.kind} = 'once' OR ${t.reservedBy} IS NULL)`,
     ),
+    check('assistant_mandate_thread', sql`${t.kind} = 'once' OR ${t.threadId} IS NULL`),
     check(
       'assistant_mandate_conversation_scope',
       sql`(${t.kind} = 'conversation') = (${t.conversationId} IS NOT NULL)`,

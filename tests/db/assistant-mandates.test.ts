@@ -176,6 +176,45 @@ test('one shot matches the exact request and only one of two concurrent approval
   expect(await db.select().from(schema.executions).where(eq(schema.executions.personId, w.owner.id))).toHaveLength(1);
 });
 
+test('a one-off grant keeps its work item, an older one without it still lists, and only a one-off grant may carry one', async () => {
+  const w = await world();
+  const item = randomUUID();
+  const grant = await w.mandates.grant(w.owner, { ...w.scope, kind: 'once', requestId: w.requestId, threadId: item });
+  expect(grant).toMatchObject({ kind: 'once', requestId: w.requestId, threadId: item });
+  // The same request asked again is the same grant, with the same item.
+  expect(await w.mandates.grant(w.owner, { ...w.scope, kind: 'once', requestId: w.requestId, threadId: item })).toEqual(
+    grant,
+  );
+  // A grant saved before the item was kept (0014) has none, and is listed all the same.
+  const older = await w.mandates.grant(w.owner, { ...w.scope, kind: 'once', requestId: digest('older') });
+  expect(older).not.toHaveProperty('threadId');
+  expect(
+    (await db.select().from(schema.assistantMandates).where(eq(schema.assistantMandates.id, older.id)))[0],
+  ).toMatchObject({ threadId: null });
+  const listed = await w.mandates.list(w.owner);
+  expect(listed.map(g => g.id).sort()).toEqual([grant.id, older.id].sort());
+  expect(listed.find(g => g.id === grant.id)).toEqual(grant);
+  expect(listed.find(g => g.id === older.id)).toEqual(older);
+  // Only a one-off grant names a work item: the table refuses one on any other kind, whatever the store is asked.
+  await expect(
+    Promise.resolve(
+      db.insert(schema.assistantMandates).values({
+        id: randomUUID(),
+        personId: w.owner.id,
+        connector: w.scope.connector,
+        registrationId: w.scope.registrationId,
+        capability: w.scope.capability,
+        mandateRevision: w.scope.mandateRevision,
+        kind: 'ongoing',
+        threadId: item,
+        createdAt: new Date(),
+      }),
+    ),
+  ).rejects.toThrow();
+  const ongoing = await w.mandates.grant(w.owner, { ...w.scope, kind: 'ongoing' });
+  expect(ongoing).not.toHaveProperty('threadId');
+});
+
 for (const point of ['before', 'after'] as const) {
   test('a restarted worker recovers ' + point + ' the dispatch marker without a second write', async () => {
     const w = await world();

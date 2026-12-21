@@ -53,6 +53,41 @@ const removeButton = (page: Page, name: string) => page.getByRole('button', { na
 const levelOf = (heading: Locator) => heading.evaluate(h => Number(h.getAttribute('aria-level') ?? h.tagName.slice(1)));
 /** Where an element starts down the page. */
 const top = async (l: Locator) => (await l.boundingBox())!.y;
+/** The one action the mandate cases offer, Felanmälan in Service, with every kind of mandate. */
+const MANDATE_SCOPE = {
+  registrationId: '11111111-2222-3333-4444-555555555555',
+  mandateRevision: 'v1',
+  connector: 'desk',
+  capability: 'desk.createCase',
+};
+/**
+ * The person's mandates as the server keeps them (`/api/assistant/mandates`): a grant given is listed first, the newest
+ * first, and a revoked one is gone from the list. What was asked for and revoked is kept for the test to read.
+ */
+async function mandatesApi(page: Page, grants: Record<string, unknown>[] = []) {
+  const state = { grants: [...grants], posted: [] as unknown[], revoked: [] as string[] };
+  const offers = [
+    { ...MANDATE_SCOPE, title: 'Felanmälan', source: 'Service', kinds: ['once', 'period', 'ongoing', 'conversation'] },
+  ];
+  await page.route('**/api/assistant/mandates', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { offers, grants: state.grants } });
+    const asked = route.request().postDataJSON() as Record<string, unknown>;
+    state.posted.push(asked);
+    const given = { ...asked, id: `given-${state.posted.length}`, createdAt: '2026-12-01T10:31:00Z' };
+    state.grants = [given, ...state.grants];
+    return route.fulfill({ status: 201, json: given });
+  });
+  await page.route(/\/api\/assistant\/mandates\/[^/?]+$/, route => {
+    expect(route.request().method()).toBe('DELETE');
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    state.revoked.push(id);
+    state.grants = state.grants.filter(g => g.id !== id);
+    return route.fulfill({ status: 204, body: '' });
+  });
+  return state;
+}
+/** The card's message about a mandate saved or revoked: one at a time. */
+const mandateStatus = (mandates: Locator) => mandates.getByRole('status').filter({ hasText: /^Mandatet/ });
 
 test.describe('Min AI', () => {
   test.use({ viewport: desktop });
@@ -386,6 +421,150 @@ test.describe('Min AI', () => {
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });
+
+  test('each one-off mandate names its work item as a link and the second it was saved, every Återkalla mandat has a name of its own, and the one chosen by keyboard is the only one revoked', async ({
+    page,
+    api: _,
+  }) => {
+    await MinAi.full().mock(page);
+    const once = (id: string, at: string, digit: string, item?: { id: string; title: string }) => ({
+      ...MANDATE_SCOPE,
+      kind: 'once',
+      requestId: digit.repeat(64),
+      id,
+      createdAt: at,
+      ...(item ? { item } : {}),
+    });
+    const projector = { id: 'projektor', title: 'Trasig projektor i sal 12' };
+    const lamp = { id: 'lampa', title: 'Lampa i korridoren' };
+    // As the server lists them, the newest first: two on the same item saved in the same second, and one whose item the
+    // person may no longer read.
+    const m = await mandatesApi(page, [
+      once('lampan', '2026-12-01T10:30:35Z', '1', lamp),
+      once('projektorn', '2026-12-01T10:30:07Z', '2', projector),
+      once('projektorn-igen', '2026-12-01T10:30:07Z', '3', projector),
+      once('borta', '2026-12-01T10:29:00Z', '4'),
+    ]);
+    await open(page, '/conversations/activity');
+    const mandates = card(page, 'Mina mandat');
+    const lead = 'Felanmälan · Service · En gång · Sparat 2026-12-01 ';
+    const revokes = mandates.getByRole('button', { name: /^Återkalla mandat/ });
+    const names = [
+      `Återkalla mandat · ${lead}11:30:35 · Gäller ärendet Lampa i korridoren`,
+      `Återkalla mandat · ${lead}11:30:07 · 1 av 2 · Gäller ärendet Trasig projektor i sal 12`,
+      `Återkalla mandat · ${lead}11:30:07 · 2 av 2 · Gäller ärendet Trasig projektor i sal 12`,
+      `Återkalla mandat · ${lead}11:29:00 · Ärendet kan inte längre visas`,
+    ];
+    await expect(revokes).toHaveCount(names.length);
+    for (const [at, name] of names.entries()) await expect(revokes.nth(at)).toHaveAccessibleName(name);
+    expect(new Set(names).size).toBe(names.length);
+    // The row says the same in words, with the item's title as the link to its page.
+    for (const text of [`${lead}11:30:35`, `${lead}11:30:07 · 1 av 2`, `${lead}11:30:07 · 2 av 2`, `${lead}11:29:00`])
+      await expect(mandates.getByText(text, { exact: true })).toBeVisible();
+    await expect(mandates.getByText('Ärendet kan inte längre visas.', { exact: true })).toBeVisible();
+    await expect(mandates.getByRole('link', { name: lamp.title, exact: true })).toHaveAttribute(
+      'href',
+      '/items/lampa?from=%2Fconversations%2Factivity',
+    );
+    const projectorLinks = mandates.getByRole('link', { name: projector.title, exact: true });
+    await expect(projectorLinks).toHaveCount(2);
+    for (const at of [0, 1])
+      await expect(projectorLinks.nth(at)).toHaveAttribute('href', '/items/projektor?from=%2Fconversations%2Factivity');
+    // Never the digest that binds the request.
+    for (const digit of ['1', '2', '3', '4']) await expect(mandates).not.toContainText(digit.repeat(16));
+    await expectNoAxeViolations(page);
+    await page.setViewportSize(narrow);
+    expect(await reflowProblems(page)).toEqual([]);
+    await page.setViewportSize(desktop);
+    // By keyboard from the first: past the next row's link to its own button, and Enter revokes that one alone.
+    await revokes.nth(0).focus();
+    await page.keyboard.press('Tab');
+    await expect(projectorLinks.nth(0)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(revokes.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(revokes).toHaveCount(3);
+    expect(m.revoked).toEqual(['projektorn']);
+    await expect(mandates.getByRole('heading', { name: 'Mina mandat' })).toBeFocused();
+    await expect(mandateStatus(mandates)).toHaveText(['Mandatet är återkallat.']);
+    // What is left keeps its names; the other grant on the same item needs no number now.
+    for (const [at, name] of [
+      names[0]!,
+      `Återkalla mandat · ${lead}11:30:07 · Gäller ärendet Trasig projektor i sal 12`,
+      names[3]!,
+    ].entries())
+      await expect(revokes.nth(at)).toHaveAccessibleName(name);
+    await expectNoAxeViolations(page);
+  });
+
+  for (const choice of ['conversation', 'period'] as const)
+    test(`a ${choice} mandate revoked on the same page frees the choice at once: only "Mandatet är återkallat." stands, Ge mandat is enabled, and the same choice is given again`, async ({
+      page,
+      api: _,
+    }) => {
+      await MinAi.full().mock(page);
+      const m = await mandatesApi(page);
+      await open(page, '/conversations/activity');
+      const mandates = card(page, 'Mina mandat');
+      await mandates.getByRole('combobox', { name: /Giltighet för/ }).click();
+      await page.getByRole('option', { name: choice === 'conversation' ? 'Ett samtal' : 'Vald tidsperiod' }).click();
+      let asked: Record<string, unknown>;
+      if (choice === 'conversation') {
+        await mandates.getByRole('combobox', { name: 'Samtal för Felanmälan · Service' }).click();
+        await page
+          .getByRole('option', { name: /^Vem är på plats i dag\?/ })
+          .first()
+          .click();
+        asked = { ...MANDATE_SCOPE, kind: 'conversation', conversationId: 'fraga' };
+      } else {
+        for (const [label, time] of [
+          ['Från, svensk tid', '09:00'],
+          ['Till, svensk tid', '17:00'],
+        ] as const) {
+          const date = mandates.getByRole('combobox', { name: new RegExp(`^${label}`) });
+          await date.pressSequentially('2030-01-15');
+          await date.press('Tab');
+          const clock = mandates.getByRole('textbox', { name: new RegExp(`^${label} tid`) });
+          await clock.fill(time);
+          await clock.press('Tab');
+        }
+        asked = {
+          ...MANDATE_SCOPE,
+          kind: 'period',
+          from: Date.parse('2030-01-15T08:00:00.000Z'),
+          until: Date.parse('2030-01-15T16:00:00.000Z'),
+        };
+      }
+      const give = mandates.getByRole('button', { name: 'Ge mandat för Felanmälan · Service', exact: true });
+      const revoke = mandates.getByRole('button', { name: /^Återkalla mandat/ });
+      await expect(give).toBeEnabled();
+      await give.click();
+      await expect(revoke).toHaveCount(1);
+      expect(m.posted).toEqual([asked]);
+      await expect(mandateStatus(mandates)).toHaveText(['Mandatet är sparat.']);
+      await expect(give).toBeDisabled();
+      await expectNoAxeViolations(page);
+      // Revoked in the list without leaving the page: the saved message goes with its mandate.
+      await revoke.focus();
+      await page.keyboard.press('Enter');
+      await expect(revoke).toHaveCount(0);
+      expect(m.revoked).toEqual(['given-1']);
+      await expect(mandateStatus(mandates)).toHaveText(['Mandatet är återkallat.']);
+      await expect(mandates.getByText('Mandatet är sparat.')).toHaveCount(0);
+      await expect(mandates.getByText('Du har inga sparade mandat.')).toBeVisible();
+      await expect(give).toBeEnabled();
+      await expectNoAxeViolations(page);
+      // The same choice is given again at once, and only that outcome is said.
+      await give.click();
+      await expect(revoke).toHaveCount(1);
+      expect(m.posted).toEqual([asked, asked]);
+      await expect(mandateStatus(mandates)).toHaveText(['Mandatet är sparat.']);
+      await expect(mandates.getByText('Mandatet är återkallat.')).toHaveCount(0);
+      await expect(give).toBeDisabled();
+      await page.setViewportSize(narrow);
+      expect(await reflowProblems(page)).toEqual([]);
+      await expectNoAxeViolations(page);
+    });
   test('Aktivitet lists what the assistant did, the newest first, one phrase each, with the work item’s title and the conversation as links, and says once that Ångra is done in the item', async ({
     page,
     api: _,

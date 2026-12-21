@@ -205,7 +205,11 @@ Min AI → Aktivitet lists saved grants, accepts a time window in Stockholm time
 grant, and offers revocation even for an obsolete rule. An eligible work item's action dialog can also grant
 a single request. The server resolves the item version and the answers through the ordinary decision code.
 It hashes the resulting [execution intent](../../apps/server/src/modules/executions/usecases.ts) itself.
-The model cannot supply a digest or save a grant.
+The model cannot supply a digest or save a grant. A single-request grant also keeps the id of the work item it
+was given on (migration `0014`; a grant saved earlier has none). The list names that item by its title, as a link
+to its page, only while the person may read it, by the same check as the item's own page; otherwise the row says
+the item can no longer be shown. The digest is never shown, and an unreadable item's id is not sent. Whether a choice
+already has a grant is read from the current list, so revoking one frees the same choice at once.
 
 The [PostgreSQL adapter](../../apps/server/src/threads/adapters/mandates-postgres.ts) rereads the owner,
 authority, registration and rule. It locks matching grants in stable order, samples time after locking, then

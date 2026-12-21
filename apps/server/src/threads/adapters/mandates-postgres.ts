@@ -37,8 +37,13 @@ const policyColumns = {
 };
 type Policy = Pick<typeof connectors.$inferSelect, keyof typeof policyColumns>;
 type Person = ReturnType<typeof personFields>;
+/**
+ * A grant as stored: the person's view of it with a one-off grant's work item by its id. The route names the item only
+ * while the person may read it, and never sends the id on.
+ */
+export type StoredMandate = MandateView & { threadId?: string };
 
-function view(row: Row): MandateView {
+function view(row: Row): StoredMandate {
   return {
     id: row.id,
     connector: row.connector,
@@ -48,6 +53,7 @@ function view(row: Row): MandateView {
     mandateRevision: row.mandateRevision,
     createdAt: row.createdAt.toISOString(),
     ...(row.requestId ? { requestId: row.requestId } : {}),
+    ...(row.threadId ? { threadId: row.threadId } : {}),
     ...(row.reservedBy ? { reserved: true } : {}),
     ...(row.conversationId ? { conversationId: row.conversationId } : {}),
     ...(row.from && row.until ? { from: row.from.getTime(), until: row.until.getTime() } : {}),
@@ -158,7 +164,7 @@ export function postgresMandates(registry: Registry, clock: () => Date, ids: () 
     return rows.flatMap(row => Object.keys(row.capabilities).flatMap(name => offer(persona, row, name) ?? []));
   }
 
-  async function list(persona: AuthenticatedContext): Promise<MandateView[]> {
+  async function list(persona: AuthenticatedContext): Promise<StoredMandate[]> {
     await persona.authorize();
     const rows = await database()
       .select()
@@ -168,7 +174,7 @@ export function postgresMandates(registry: Registry, clock: () => Date, ids: () 
     return rows.map(view);
   }
 
-  async function grant(persona: AuthenticatedContext, input: MandateInput): Promise<MandateView> {
+  async function grant(persona: AuthenticatedContext, input: MandateInput): Promise<StoredMandate> {
     await persona.authorize();
     if (!Value.Check(MandateInputSchema, input)) throw new InputError('Ogiltigt mandat.');
     await registry.refreshGovernance();
@@ -224,6 +230,7 @@ export function postgresMandates(registry: Registry, clock: () => Date, ids: () 
           mandateRevision: input.mandateRevision,
           kind: input.kind,
           requestId: input.kind === 'once' ? input.requestId : null,
+          threadId: input.kind === 'once' ? (input.threadId ?? null) : null,
           conversationId: input.kind === 'conversation' ? input.conversationId : null,
           from: input.kind === 'period' ? new Date(input.from) : null,
           until: input.kind === 'period' ? new Date(input.until) : null,
