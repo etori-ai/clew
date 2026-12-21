@@ -24,7 +24,7 @@
   "devDependencies": {
     "@clew/notices": "workspace:*",
     "@tanstack/react-query-devtools": "5.108.9",
-    "@vitejs/plugin-react": "6.3.0",
-    "vite": "8.3.8"
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.5"
   }
 }
