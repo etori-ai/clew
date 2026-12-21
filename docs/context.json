@@ -72,6 +72,7 @@
       "manifest": "docs/generated/hr.manifest.json",
       "capabilities": [
         "hr.whoIsOn",
+        "hr.absentToday",
         "hr.absenceOverview",
         "hr.absencePattern",
         "hr.bookTalk",
@@ -5739,6 +5740,21 @@
         "8. What the product owner chose",
         "9. The steps",
         "10. Open"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md",
+      "title": "The answer on Start and the way to Min AI: a UX review of the flow · 2026-12-18",
+      "category": "review-history",
+      "headings": [
+        "What was looked at",
+        "What the cards are today",
+        "Why \"Visa i samtalet\" reads badly on Start",
+        "Findings",
+        "The proposal",
+        "What the proposal would change, if chosen",
+        "Open, for the product owner",
+        "Not drawn, not examined"
       ]
     },
     {

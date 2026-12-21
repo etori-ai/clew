@@ -92,3 +92,4 @@ Dated evidence, design explorations and recommendations. They are historical con
 - [Entrances against Eneo: do they fill different purposes? · 2026-12-02](2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md)
 - [Settings a connector declares and an administrator fills in](2026-12-08-settings-a-connector-declares-and-an-administrator-fills-in.md)
 - [One assistant, one catalogue, two ways in: the assistant, entrances, Eneo and files, and a plan to build it · 2026-12-11](2026-12-11-one-assistant-one-catalogue-and-a-plan-to-build-it.md)
+- [The answer on Start and the way to Min AI: a UX review of the flow · 2026-12-18](2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md)
