@@ -326,7 +326,7 @@ export function Composer({
             if (holds && e.key === 'Enter' && !e.shiftKey) e.preventDefault();
           }}
           // A file dropped or pasted into the box is handed in as one chosen with "Lägg till fil" (D176 item 5).
-          {...(files && !talk.pending && !material.unreachable ? { onFiles: (f: File[]) => void handIn(f) } : {})}
+          {...(files && !talk.pending && !material.uploadBlocked ? { onFiles: (f: File[]) => void handIn(f) } : {})}
         />
       }
       footerActions={

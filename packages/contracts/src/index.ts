@@ -4282,6 +4282,13 @@ export type ModelCall = Static<typeof ModelCallSchema>;
  */
 export const MaterialRefSchema = object({
   ref: WorkbenchRefSchema,
+  /** Only a table saved from a read has an origin. Recheck that read before reuse. */
+  origin: Type.Optional(
+    object({
+      connector: Type.String({ minLength: 1, maxLength: 60 }),
+      capability: Type.String({ minLength: 1, maxLength: 200 }),
+    }),
+  ),
   kind: WorkbenchKindSchema,
   name: WorkbenchItemSchema.properties.name,
   rows: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -4578,9 +4585,9 @@ export const MessageMetaSchema = object({
   refs: Type.Optional(Type.Array(Type.String())),
   /** On a question: the key the page sent it with (`ConversationInput.turn`), so the same question sent again is not asked again. */
   turn: Type.Optional(Type.String()),
-  /** Which attached object was open when this keyed question was sent. Null records that none was open. */
-  /** Digest of the keyed question's page subject and open thing, when either was supplied. */
+  /** Digest of the keyed question's page subject, open thing and newly submitted working material, when supplied. */
   turnPageHash: Type.Optional(Type.String({ pattern: '^[a-f0-9]{64}$' })),
+  /** Which attached object was open when this keyed question was sent. Null records that none was open. */
   turnBeside: Type.Optional(Type.Union([ChipSchema.properties.ref, Type.Null()])),
   shape: Type.Optional(AnswerShape),
   view: Type.Optional(ViewRefSchema),
@@ -6586,11 +6593,14 @@ export const ConversationInput = object({
    */
   turn: Type.Optional(TurnKey),
   /**
-   * The space of the working material the person handed in for this question before a conversation existed (D176
-   * item 5), as the upload answered it. A conversation that has a space keeps its own and this says nothing. Never
-   * trusted for access: a space of another person holds nothing for the asker.
+   * The space returned by the upload for this question (D176 item 5). A conversation already bound to a space
+   * keeps its own. Never trusted for access: a space of another person holds nothing for the asker.
    */
   material: Type.Optional(WorkbenchSpaceSchema),
+  /** Only the files newly handed in for this question, by their refs within `material`. */
+  materialRefs: Type.Optional(
+    Type.Array(WorkbenchRefSchema, { minItems: 1, maxItems: WORKBENCH_ITEMS_MAX, uniqueItems: true }),
+  ),
 });
 export type ConversationInput = Static<typeof ConversationInput>;
 /**
@@ -6627,12 +6637,14 @@ export function stableJson(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
-type TurnPage = Pick<ConversationInput, 'page' | 'thing'>;
-function turnPageKey({ page, thing }: TurnPage): string | null {
-  if (!page && !thing) return null;
-  return stableJson([page?.subject ?? null, thing ?? null]);
+type TurnPage = Pick<ConversationInput, 'page' | 'thing' | 'material' | 'materialRefs'>;
+function turnPageKey({ page, thing, material, materialRefs }: TurnPage): string | null {
+  const context = [page?.subject ?? null, thing ?? null];
+  // Keep the stored digest of a question without files unchanged. File order does not change the question.
+  if (!material && !materialRefs) return page || thing ? stableJson(context) : null;
+  return stableJson([...context, material ?? null, materialRefs?.slice().sort() ?? null]);
 }
-/** Bind a written question to the open page without keeping another copy of a record's input in the transcript. */
+/** Bind a written question to its page and uploads without duplicating their inputs in the transcript. */
 export async function turnPageHash(request: TurnPage): Promise<string | null> {
   const key = turnPageKey(request);
   if (key === null) return null;
@@ -6641,9 +6653,10 @@ export async function turnPageHash(request: TurnPage): Promise<string | null> {
 }
 /**
  * The identity of a question for retries (WD-L3). Attachment labels and order are presentation.
- * The attachment open beside the question, its conversation and its recipient affect the answer.
+ * The attachment open beside the question, its conversation and its recipient affect the answer. The browser
+ * compares the context itself. Recovery compares its digest, the only copy stored on a keyed question.
  */
-export function turnRequestKey(request: ConversationInput): string {
+function questionKey(request: ConversationInput, context: string | null): string {
   const chips = request.chips ?? [];
   return JSON.stringify([
     request.text,
@@ -6652,9 +6665,10 @@ export function turnRequestKey(request: ConversationInput): string {
     request.side === true,
     chips.map(c => `${c.kind}:${c.ref}`).sort(),
     chips.some(c => c.ref === request.beside) ? request.beside : null,
-    turnPageKey(request),
+    context,
   ]);
 }
+export const turnRequestKey = (request: ConversationInput) => questionKey(request, turnPageKey(request));
 
 /** Shared by a server replay and the browser recovering a broken response. */
 export async function matchesWrittenTurn(
@@ -6668,16 +6682,18 @@ export async function matchesWrittenTurn(
   // A pre-existing question with attachments did not record which one was open. Its history is still readable.
   if (meta?.chips?.length && meta.turnBeside === undefined) return false;
   return (
-    (meta?.turnPageHash ?? null) === (await turnPageHash(request)) &&
-    turnRequestKey({ ...request, page: undefined, thing: undefined }) ===
-      turnRequestKey({
+    questionKey(request, await turnPageHash(request)) ===
+    questionKey(
+      {
         text: question.body,
         conversationId: index === 0 ? undefined : thread.id,
         assistant: meta?.handed?.assistant,
         side: meta?.handed?.side,
         chips: meta?.chips,
         beside: meta?.turnBeside ?? undefined,
-      })
+      },
+      meta?.turnPageHash ?? null,
+    )
   );
 }
 /** Alla samtal (WD-L1): one page of the person's conversations, the latest activity first, and where the next begins. */

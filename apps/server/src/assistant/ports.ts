@@ -13,6 +13,7 @@ import type {
   AuthenticatedContext,
   HandoverAssistant,
   ConnectorAudience,
+  MaterialRef,
   ModelReasoning,
   ModelState,
   ProviderHealth,
@@ -215,6 +216,7 @@ export interface FollowedUnit {
   name: string;
 }
 export type { PageKind, PageResolver, PageThing, PageThings } from './context';
+export type TableSource = NonNullable<MaterialRef['origin']>;
 /**
  * A person's workbench (D176 item 5), reached through the registry as the person, with their live authority and their
  * own token for the source: `holder` is the connector that is their workbench now, by the governance alone and without
@@ -230,6 +232,7 @@ export interface WorkbenchPort {
     persona: AuthenticatedContext,
     connector: string,
     put: WorkbenchPut,
+    source?: TableSource,
     signal?: AbortSignal,
   ) => Promise<WorkbenchItem>;
   material: (
@@ -242,12 +245,14 @@ export interface WorkbenchPort {
     persona: AuthenticatedContext,
     connector: string,
     input: WorkbenchInspectInput,
+    sources: readonly TableSource[],
     signal?: AbortSignal,
   ) => Promise<WorkbenchInspection>;
   query: (
     persona: AuthenticatedContext,
     connector: string,
     input: WorkbenchQueryInput,
+    sources: readonly TableSource[],
     signal?: AbortSignal,
   ) => Promise<WorkbenchResult>;
   chart: (
@@ -255,6 +260,7 @@ export interface WorkbenchPort {
     connector: string,
     kind: 'bars' | 'lines',
     input: WorkbenchChartInput,
+    sources: readonly TableSource[],
     signal?: AbortSignal,
   ) => Promise<WorkbenchChart>;
   release: (persona: AuthenticatedContext, connector: string, release: WorkbenchRelease) => Promise<void>;

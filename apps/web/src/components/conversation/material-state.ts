@@ -7,12 +7,12 @@ import { api } from '../../api';
 import { keys } from '../../query-keys';
 import { conversationMaterialQuery, materialOfferQuery, spaceMaterialQuery } from '../../queries';
 import { errorMessage } from '../../query-policy';
-import { FULL, tooLargeWords } from '../../working-material';
+import { FULL, UNREACHABLE, tooLargeWords } from '../../working-material';
 
 /**
  * The files the person handed in for the question not sent yet (D176 item 5): the space the first upload answered and
- * what went into it, for the conversation they were handed in on (`at`, null before one exists). The space goes with
- * the question (`ConversationInput.material`) and the files stand over it in the transcript until it is answered.
+ * what went into it, for the conversation they were handed in on (`at`, null before one exists). The space and refs
+ * go with the question and the files stand over it in the transcript until it is answered.
  */
 export interface HandedMaterial {
   at: string | null;
@@ -27,6 +27,8 @@ export interface MaterialState {
   listed: ConversationMaterial | null;
   /** The working material could not be read now: said where it is listed, and nothing may be handed in meanwhile. */
   unreachable: boolean;
+  /** Why the chooser, drop and paste cannot take a file right now. Text questions remain available. */
+  uploadBlocked: string | null;
   handed: HandedMaterial | null;
   /** The file on its way to the workbench now. */
   sending: File | null;
@@ -51,6 +53,7 @@ export const INERT_MATERIAL: MaterialState = {
   offer: null,
   listed: null,
   unreachable: false,
+  uploadBlocked: null,
   handed: null,
   sending: null,
   problem: null,
@@ -88,18 +91,25 @@ export function useMaterial(openId: string | null): MaterialState {
   const listed = ownMaterial ?? (spaceKey ? (spaced.data ?? null) : null);
   const unreachable =
     !!offer && ((!!openId && own.isError && !own.data) || (!!spaceKey && spaced.isError && !spaced.data));
+  // An absent result while the conversation is loading does not mean it has no space. Wait for that decision
+  // before the first upload. A known space remains bound while its list of items refreshes.
+  const loading = !!offer && !!openId && !ownMaterial && (own.isPending || own.isFetching);
+  const uploadBlocked = loading
+    ? 'Vänta tills samtalets arbetsmaterial har hämtats.'
+    : unreachable
+      ? UNREACHABLE
+      : (listed?.items.length ?? 0) >= WORKBENCH_ITEMS_MAX
+        ? FULL
+        : null;
   // The verbs read what is on the page as they run, not as they were made.
-  const now = useRef({ openId, handed, ownMaterial, listed, unreachable, offer, sending: false });
-  now.current = { ...now.current, openId, handed, ownMaterial, listed, unreachable, offer };
+  const now = useRef({ openId, handed, ownMaterial, listed, uploadBlocked, offer, sending: false });
+  now.current = { ...now.current, openId, handed, ownMaterial, listed, uploadBlocked, offer };
 
   const handIn = useCallback(
     async (file: File) => {
       const at = now.current;
-      if (!at.offer || at.sending) return false;
-      const said =
-        workbenchFileProblem(file) ??
-        (file.size > at.offer.maxBytes ? tooLargeWords(at.offer) : null) ??
-        ((at.listed?.items.length ?? 0) >= WORKBENCH_ITEMS_MAX ? FULL : null);
+      if (!at.offer || at.sending || at.uploadBlocked) return false;
+      const said = workbenchFileProblem(file) ?? (file.size > at.offer.maxBytes ? tooLargeWords(at.offer) : null);
       if (said) {
         setProblem(said);
         return false;
@@ -110,14 +120,16 @@ export function useMaterial(openId: string | null): MaterialState {
       announce(`Skickar ${file.name} …`);
       try {
         // Several files for one question share the space the first answered; a conversation with material uses its own.
-        const space = at.handed && at.handed.at === at.openId ? at.handed.space : at.ownMaterial?.space;
+        const space = at.ownMaterial?.space ?? (at.handed && at.handed.at === at.openId ? at.handed.space : undefined);
         const { space: kept, item } = await api.material.put(file, space);
+        if (now.current.openId !== at.openId) return false;
         const ref: MaterialRef = { ref: item.ref, kind: item.kind, name: item.name, rows: item.rows };
-        setHanded(h => ({
-          at: at.openId,
-          space: kept,
-          items: [...(h && h.space === kept && h.at === at.openId ? h.items : []), ref],
-        }));
+        const previous = now.current.handed;
+        const items = previous && previous.space === kept && previous.at === at.openId ? previous.items : [];
+        // A multi-file drop can start the next upload before React renders the first response.
+        const next = { at: at.openId, space: kept, items: [...items.filter(i => i.ref !== ref.ref), ref] };
+        now.current.handed = next;
+        setHanded(next);
         const key = at.ownMaterial && at.openId ? keys.material.conversation(at.openId) : keys.material.space(kept);
         client.setQueryData<ConversationMaterial | null>(key, m => withItem(m, kept, item));
         void client.invalidateQueries({ queryKey: key });
@@ -145,7 +157,7 @@ export function useMaterial(openId: string | null): MaterialState {
         return errorMessage(e, `${item.name} kunde inte tas bort. Försök igen.`);
       }
       setHanded(h => {
-        if (!h) return h;
+        if (!h || h.space !== space) return h;
         const items = h.items.filter(i => i.ref !== item.ref);
         return items.length ? { ...h, items } : null;
       });
@@ -184,7 +196,20 @@ export function useMaterial(openId: string | null): MaterialState {
   }, []);
 
   return useMemo(
-    () => ({ offer, listed, unreachable, handed, sending, problem, clearProblem, handIn, remove, answered, drop }),
-    [offer, listed, unreachable, handed, sending, problem, clearProblem, handIn, remove, answered, drop],
+    () => ({
+      offer,
+      listed,
+      unreachable,
+      uploadBlocked,
+      handed,
+      sending,
+      problem,
+      clearProblem,
+      handIn,
+      remove,
+      answered,
+      drop,
+    }),
+    [offer, listed, unreachable, uploadBlocked, handed, sending, problem, clearProblem, handIn, remove, answered, drop],
   );
 }

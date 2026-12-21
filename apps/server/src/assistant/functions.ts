@@ -1,8 +1,8 @@
 import type { AuthenticatedContext } from '@clew/contracts';
-import { audiencedActorOf, type Registry } from '@clew/connectors';
+import { audiencedActorOf, CapabilityError, type Registry } from '@clew/connectors';
 import { capabilityRunner } from '../connectors/run';
 import { managedPeople } from './people';
-import type { AssistantDeps, WorkbenchPort } from './ports';
+import type { AssistantDeps, TableSource, WorkbenchPort } from './ports';
 
 /** What the `people` port is built from: the people module's reach and the user name a read takes. */
 export interface PeopleSource<P extends { id: string; name: string }> {
@@ -36,29 +36,35 @@ export type WorkbenchRegistry = Pick<
  * profile's `bars` or `lines`, named by the connector's manifest.
  */
 export function workbenchPort(registry: WorkbenchRegistry): WorkbenchPort {
-  const context = (persona: AuthenticatedContext, signal?: AbortSignal) => ({
-    authorize: () => persona.authorize(),
+  const context = (persona: AuthenticatedContext, signal?: AbortSignal, sources: readonly TableSource[] = []) => ({
+    // The registry refreshes its rules before each authorization, both on dispatch and on the way back.
+    authorize: async () => {
+      const current = await persona.authorize();
+      if (sources.some(source => !registry.mayCompute(source.connector, source.capability)))
+        throw new CapabilityError('Tabellen är inte längre tillgänglig.', 'denied');
+      return current;
+    },
     delegate: persona.delegate,
     ...(signal ? { signal } : {}),
   });
   // What the model asks of the material: the assistant's call, for a model (D122).
-  const forModel = (persona: AuthenticatedContext, signal?: AbortSignal) => ({
-    ...context(persona, signal),
+  const forModel = (persona: AuthenticatedContext, sources: readonly TableSource[], signal?: AbortSignal) => ({
+    ...context(persona, signal, sources),
     caller: 'assistant' as const,
     forModel: true,
   });
   return {
     holder: persona => registry.workbenchFor(audiencedActorOf(persona)),
-    put: (persona, connector, put, signal) =>
-      registry.putMaterial(audiencedActorOf(persona), connector, put, context(persona, signal)),
+    put: (persona, connector, put, source, signal) =>
+      registry.putMaterial(audiencedActorOf(persona), connector, put, context(persona, signal, source ? [source] : [])),
     material: (persona, connector, space, signal) =>
       registry.material(audiencedActorOf(persona), connector, space, context(persona, signal)),
-    inspect: (persona, connector, input, signal) =>
-      registry.inspectMaterial(audiencedActorOf(persona), connector, input, forModel(persona, signal)),
-    query: (persona, connector, input, signal) =>
-      registry.queryMaterial(audiencedActorOf(persona), connector, input, forModel(persona, signal)),
-    chart: (persona, connector, kind, input, signal) =>
-      registry.chartMaterial(audiencedActorOf(persona), connector, kind, input, forModel(persona, signal)),
+    inspect: (persona, connector, input, sources, signal) =>
+      registry.inspectMaterial(audiencedActorOf(persona), connector, input, forModel(persona, sources, signal)),
+    query: (persona, connector, input, sources, signal) =>
+      registry.queryMaterial(audiencedActorOf(persona), connector, input, forModel(persona, sources, signal)),
+    chart: (persona, connector, kind, input, sources, signal) =>
+      registry.chartMaterial(audiencedActorOf(persona), connector, kind, input, forModel(persona, sources, signal)),
     release: (persona, connector, release) =>
       registry.releaseMaterial(audiencedActorOf(persona), connector, release, context(persona)),
     releasable: persona => {

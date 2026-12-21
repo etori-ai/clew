@@ -22,6 +22,7 @@ import {
   type WorkbenchQueryInput,
   type WorkbenchResult,
 } from '@clew/contracts/workbench';
+import { InputError } from '../context';
 import { TOOL_UNANSWERED, type ClewTool } from './model';
 import type { WorkbenchPort } from './ports';
 import { bounded, isSpace, MATERIAL_READ_MS, materialRef, spaceOf } from './workingset';
@@ -118,6 +119,7 @@ const stable = (value: unknown): string =>
 /** One table of the turn's material, as the model asks it. */
 interface Held {
   handle: string;
+  origin?: MaterialRef['origin'];
   item: Pick<WorkbenchItem, 'ref' | 'kind' | 'name' | 'rows' | 'columns' | 'sheets'>;
   /** The answer that kept the table (D150): whom it was about, carried to an answer that computes on it. */
   about?: AboutSubject[];
@@ -154,10 +156,10 @@ export interface MaterialTurn {
   history: readonly ThreadMessage[];
   /** The space the question brings for a conversation that has none (`ConversationInput.material`). */
   asked?: string;
+  /** Files handed in for this question, distinct from other uploads still waiting in this space. */
+  refs?: readonly string[];
   /** Whether an earlier answer is the model's to have again: a table it kept is offered only then. */
   usable: (message: ThreadMessage) => boolean;
-  /** Whether a read's answers may be kept (`WorkbenchPort.mayCompute`, by its connector). */
-  mayKeep: (connector: string, capability: string) => boolean;
   /** Whether any read of the turn may be kept: without material and without one, the turn offers no tool of it. */
   keeps: boolean;
   ids: () => string;
@@ -204,13 +206,16 @@ export async function openMaterial(turn: MaterialTurn) {
   const held: Held[] = [];
   const brought: MaterialRef[] = [];
   const taken = new Set<string>();
-  const hold = (item: Held['item'], from?: ThreadMessage) => {
+  const allowed = (item: Held['item'], origin: MaterialRef['origin']) =>
+    item.kind === 'file' || (!!origin && port.mayCompute(origin.connector, origin.capability));
+  const hold = (item: Held['item'], origin?: MaterialRef['origin'], from?: ThreadMessage) => {
     const handle = handleOf(item.name, item.kind, taken);
     taken.add(handle);
     const access = from?.role === 'assistant' ? from.meta?.access : undefined;
     const entry: Held = {
       handle,
       item,
+      origin,
       ...(access?.about?.length ? { about: access.about as AboutSubject[] } : {}),
       ...(access?.aboutMore ? { aboutMore: true as const } : {}),
     };
@@ -221,12 +226,19 @@ export async function openMaterial(turn: MaterialTurn) {
     const from = named.get(item.ref);
     if (from) {
       if (from.role === 'assistant' && !turn.usable(from)) continue;
-      hold(item, from);
-    } else if (item.kind === 'file' && brought.length < WORKBENCH_ITEMS_MAX) {
+      const origin = from.meta?.material?.items.find(i => i.ref === item.ref)?.origin;
+      if (allowed(item, origin)) hold(item, origin, from);
+    } else if (
+      item.kind === 'file' &&
+      (!turn.refs || turn.refs.includes(item.ref)) &&
+      brought.length < WORKBENCH_ITEMS_MAX
+    ) {
       hold(item);
       brought.push(materialRef(item));
     }
   }
+  if (turn.refs && turn.refs.some(ref => !brought.some(item => item.ref === ref)))
+    throw new InputError('Det gick inte att läsa alla bifogade filer. Kontrollera arbetsmaterialet och försök igen.');
   const offers = held.length > 0 || turn.keeps;
   let active = held.length > 0;
   const activate = () => {
@@ -284,7 +296,7 @@ export async function openMaterial(turn: MaterialTurn) {
   /** The table the model named, or the words that say which names there are. */
   const resolve = (handle: unknown): Held | { problem: string } => {
     const found = typeof handle === 'string' ? held.find(h => h.handle === handle.trim()) : undefined;
-    if (found) return found;
+    if (found) return allowed(found.item, found.origin) ? found : { problem: 'Tabellen är inte längre tillgänglig.' };
     return {
       problem: held.length
         ? `Det finns ingen tabell som heter ${JSON.stringify(typeof handle === 'string' ? handle.slice(0, 80) : '')}. Tabellerna i arbetsmaterialet heter: ${held.map(h => h.handle).join(', ')}.`
@@ -325,6 +337,7 @@ export async function openMaterial(turn: MaterialTurn) {
       asked: { space: space!, item: first.item.ref, ...sheetOf(input), ...(joins.length ? { with: joins } : {}), sql },
     };
   };
+  const sources = (tables: readonly Held[]) => tables.flatMap(table => (table.origin ? [table.origin] : []));
   const names = (tables: readonly Held[]) => joined(tables.map(t => t.item.name));
 
   const tableInput = { type: 'string', description: 'Tabellens namn i arbetsmaterialet, till exempel budget_2026.' };
@@ -374,6 +387,7 @@ export async function openMaterial(turn: MaterialTurn) {
                 persona,
                 connector,
                 { space: space!, item: table.item.ref, ...sheetOf(input) },
+                sources([table]),
                 turn.signal,
               );
               inspected++;
@@ -416,7 +430,7 @@ export async function openMaterial(turn: MaterialTurn) {
               },
             );
             try {
-              const result = await port.query(persona, connector, asked.asked, turn.signal);
+              const result = await port.query(persona, connector, asked.asked, sources(asked.tables), turn.signal);
               if ('problem' in result) {
                 step.failed();
                 noted({ kind: 'query', items: refs, failed: true });
@@ -477,7 +491,7 @@ export async function openMaterial(turn: MaterialTurn) {
               },
             );
             try {
-              const drawn = await port.chart(persona, connector, kind, chartInput, turn.signal);
+              const drawn = await port.chart(persona, connector, kind, chartInput, sources(asked.tables), turn.signal);
               if ('problem' in drawn) {
                 step.failed();
                 noted({ kind: 'chart', items: refs, failed: true });
@@ -529,7 +543,7 @@ export async function openMaterial(turn: MaterialTurn) {
       if (!isRecord(reading) || typeof reading['utelämnade'] !== 'number') return reading;
       if (!read.view || (read.view.kind !== 'table' && read.view.kind !== 'list') || readsSummary(read.view))
         return reading;
-      if (!turn.mayKeep(read.connector, read.capability)) return reading;
+      if (!port.mayCompute(read.connector, read.capability)) return reading;
       const key = `${read.capability}\n${stable(read.input)}`;
       const before = keptKeys.get(key);
       if (before) {
@@ -543,6 +557,7 @@ export async function openMaterial(turn: MaterialTurn) {
       // The conversation's space, made here when it has none: before the put, so two reads kept in one step share it.
       space ??= turn.ids();
       if (!isSpace(space)) return reading;
+      const origin = { connector: read.connector, capability: read.capability };
       const putting = port
         .put(
           persona,
@@ -554,17 +569,18 @@ export async function openMaterial(turn: MaterialTurn) {
             mediaType: WORKBENCH_TABLE_MEDIA,
             bytes: lines.bytes,
           },
+          origin,
           turn.signal,
         )
         .then(
-          item => hold(item),
+          item => hold(item, origin),
           () => undefined,
         );
       keptKeys.set(key, putting);
       const entry = await putting;
       if (!entry) return reading;
       const item = entry.item;
-      kept.push(materialRef(item));
+      kept.push({ ...materialRef(item), origin: entry.origin });
       keptReads.push({ capability: read.capability, rows: item.rows });
       noted({ kind: 'keep', items: [item.ref] });
       const step = { id: turn.step(), capability: KEEP_STEP, source: read.source };

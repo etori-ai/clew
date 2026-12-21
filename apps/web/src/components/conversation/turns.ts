@@ -174,9 +174,8 @@ export interface Send {
    */
   thing?: OpenThing | undefined;
   /**
-   * The working material handed in for this question (D176 item 5): its space goes with it, so a conversation the
-   * question starts, or one that had none, takes it; the files are drawn over the question on its way. Never with a
-   * question to another system's assistant.
+   * The working material handed in for this question (D176 item 5). Only its space and the new files' refs go
+   * with the question. The files are drawn over it on its way. Never sent to another system's assistant.
    */
   material?: { space: string; items: MaterialRef[] } | undefined;
   /** Clew suggests another system's assistant for this question: the host hears it and asks the person. */
@@ -217,7 +216,9 @@ export function turnInput({
     ...(handed && confirmed ? { confirmed: true as const } : {}),
     ...(page && !handed ? { page } : {}),
     ...(thing && !handed ? { thing } : {}),
-    ...(material && !handed ? { material: material.space } : {}),
+    ...(material?.items.length && !handed
+      ? { material: material.space, materialRefs: material.items.map(item => item.ref) }
+      : {}),
   };
 }
 

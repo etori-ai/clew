@@ -364,7 +364,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   const openNow = useRef<string | null>(null);
   openNow.current = openId;
   // The working material (D176 item 5): read by the question as it leaves, so a file handed in a moment ago goes with it.
-  const material = useMaterial(openId);
+  // The route changes before the effect that opens a conversation. Never upload into the previous one's space.
+  const material = useMaterial(onRoute ? conversationId : openId);
   const materialNow = useRef(material);
   materialNow.current = material;
   const dropMaterial = material.drop;

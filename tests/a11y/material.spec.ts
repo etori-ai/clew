@@ -190,7 +190,11 @@ test.describe('working material', () => {
     await composer(page).focus();
     await composer(page).press('Enter');
     await expect(page).toHaveURL(/\/conversations\/konversation$/);
-    expect(api.asked.at(-1)).toMatchObject({ text: 'Hur många dagar?', material: SPACE });
+    expect(api.asked.at(-1)).toMatchObject({
+      text: 'Hur många dagar?',
+      material: SPACE,
+      materialRefs: ['fil-1', 'fil-2'],
+    });
     const log = page.getByRole('log');
     await expect(log).toContainText('sjukfranvaro.csv');
     await expect(log).toContainText('personal.csv');
@@ -297,6 +301,39 @@ test.describe('working material', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('while the conversation space is loading, neither the chooser nor a drop starts a separate upload', async ({
+    page,
+    api,
+  }) => {
+    withMaterial(api, [item('budget', 'budget.xlsx')]);
+    const path = '**/api/conversations/fraga/material';
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(path, async route => {
+      await held;
+      await route.fallback();
+    });
+    try {
+      await Promise.all([page.waitForRequest(path), page.goto('/conversations/fraga')]);
+      await expect(handIn(page)).toHaveAttribute('aria-disabled', 'true');
+      await composer(page).evaluate(input => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['namn,antal\nA,2\n'], 'tidig.csv', { type: 'text/csv' }));
+        input.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      await composer(page).fill('Vad kostar detta?');
+      expect(api.handedIn).toEqual([]);
+    } finally {
+      release();
+    }
+    await expect(drawerToggle(page, 'Expandera', 1)).toBeVisible();
+    await choose(page, csv('ny.csv'));
+    await expect(listed(page)).toContainText('ny.csv');
+    expect(api.handedIn).toMatchObject([{ name: 'ny.csv', space: SPACE }]);
+  });
+
   test('the drawer opens when a file is handed in and folds when the question is sent, the focus staying in the box', async ({
     page,
     api,
@@ -313,6 +350,11 @@ test.describe('working material', () => {
     // Sent, the drawer folds to its line and the box keeps the focus.
     await composer(page).fill('Vad kostar varje enhet?');
     await composer(page).press('Enter');
+    await expect
+      .poll(() => api.asked.at(-1))
+      .toMatchObject({ conversationId: 'fraga', material: SPACE, materialRefs: ['fil-2'] });
+    await expect(page.getByRole('log')).toContainText('ny.csv');
+    await expect(page.getByRole('log')).not.toContainText('budget.xlsx');
     await expect(page.getByRole('button', { name: /^Expandera Arbetsmaterial \(\d+\)$/ })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -336,6 +378,7 @@ test.describe('working material', () => {
     await expect(listed(page)).toContainText('Ärenden per enhet');
     // A question in a conversation with material sends no space: the conversation has it.
     expect(api.asked.at(-1)?.material).toBeUndefined();
+    expect(api.asked.at(-1)?.materialRefs).toBeUndefined();
   });
 
   test('while the turn runs, each step of the working material is its streamed sentence, never a read', async ({

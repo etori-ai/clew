@@ -124,6 +124,7 @@ import { isStandingItem, sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
 import { MATERIAL_STEPS, MATERIAL_TOOLS, MATERIAL_TURN_MS, openMaterial, type MaterialSession } from './material';
+import { spaceOf } from './workingset';
 import { consultation, consultAudit, consultTool, CONSULT_MS, CONSULT_TOOL, modelTime, type HeldFor } from './consult';
 import { askTitle, clippedTitle } from './title';
 
@@ -1160,6 +1161,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     consulting: { held?: HeldFor; kept?: Handover | null; key?: string } = {},
     /** The space of working material the question brings for a conversation that has none yet (D176 item 5). */
     materialSpace?: string,
+    materialRefs?: string[],
   ): Promise<Produced | ModelUnavailableOutcome | HandedOutcome> {
     if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
     const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
@@ -1198,9 +1200,8 @@ export function assistantUsecases(deps: AssistantDeps) {
             port: workbench,
             holder,
             history,
-            ...(materialSpace ? { asked: materialSpace } : {}),
+            ...(materialSpace ? { asked: materialSpace, refs: materialRefs } : {}),
             usable: m => !answerClosed(m.meta),
-            mayKeep: (connector, capability) => workbench.mayCompute(connector, capability),
             keeps: tools.some(
               t =>
                 !!t.connector &&
@@ -2048,6 +2049,11 @@ export function assistantUsecases(deps: AssistantDeps) {
     if (input.conversationId && (!existing || existing.kind !== 'question'))
       throw new InputError('Samtalet finns inte.');
     const history = existing?.messages ?? [];
+    const space = spaceOf(history);
+    if ((input.materialRefs && !input.material) || (input.material && space && input.material !== space))
+      throw new InputError(
+        'Filerna hör inte till det här samtalets arbetsmaterial. Ladda om samtalet och försök igen.',
+      );
     turn.history = history;
     // The thing that stands open (D136 item 1): what the page says now, else what the conversation kept from the page it
     // was asked beside, so every later turn is about it wherever it is continued. Resolved again below, as the asker.
@@ -2242,6 +2248,7 @@ export function assistantUsecases(deps: AssistantDeps) {
             ...(input.turn ? { key: input.turn } : {}),
           },
           input.material,
+          input.materialRefs,
         );
       } catch (e) {
         // Stopped after its propose had become a work item (WD-L3), or after it carried something out alone (D176 item

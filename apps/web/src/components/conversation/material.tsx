@@ -1,7 +1,6 @@
 import type { MaterialItem } from '@clew/contracts';
-import { WORKBENCH_ITEMS_MAX } from '@clew/contracts/workbench';
 import { FileInput, IconButton, List, ListItem, Text, VStack, XMarkIcon, useToast } from '@clew/ui';
-import { FULL, UNREACHABLE, expiryWords, goneWords, itemWords, offerWords } from '../../working-material';
+import { UNREACHABLE, expiryWords, goneWords, itemWords, offerWords } from '../../working-material';
 import type { MaterialState } from './material-state';
 
 /** The file field's name, which also names the button a screen reader reaches it by. */
@@ -30,14 +29,9 @@ export function MaterialHandIn({
 }) {
   const { offer } = material;
   if (!offer) return null;
-  const full = (material.listed?.items.length ?? 0) >= WORKBENCH_ITEMS_MAX;
-  const why = material.unreachable
-    ? UNREACHABLE
-    : full
-      ? FULL
-      : turnRuns && !material.sending
-        ? 'Vänta tills svaret är klart, så kan du lägga till en fil.'
-        : null;
+  const why =
+    material.uploadBlocked ??
+    (turnRuns && !material.sending ? 'Vänta tills svaret är klart, så kan du lägga till en fil.' : null);
   return (
     <FileInput
       label={HAND_IN}

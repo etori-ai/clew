@@ -355,6 +355,7 @@ export class MockApi {
     page?: { subject: string; label: string };
     /** The working material's space the question went with (`ConversationInput.material`, D176 item 5). */
     material?: string;
+    materialRefs?: string[];
     /** The thing that stands open where the question was asked (`ConversationInput.thing`, D136 item 1). */
     thing?: {
       kind: string;
@@ -424,7 +425,7 @@ export class MockApi {
   async recordTurn(
     turn: string,
     response: ConversationResponse,
-    input: Pick<ConversationInput, 'chips' | 'beside' | 'page' | 'thing'> = {},
+    input: Pick<ConversationInput, 'chips' | 'beside' | 'page' | 'thing' | 'material' | 'materialRefs'> = {},
   ) {
     const question = response.thread.messages.filter(m => m.role === 'user').at(-1)!;
     const pageHash = await turnPageHash(input);
@@ -2565,8 +2566,10 @@ export class MockApi {
         }
         const kept = space ?? `00000000-0000-4000-8000-${String(this.spaces.size + 1).padStart(12, '0')}`;
         const held = this.spaces.get(kept) ?? [];
+        let sequence = this.handedIn.length;
+        while (held.some(item => item.ref === `fil-${sequence}`)) sequence++;
         const item: MaterialItem = {
-          ref: `fil-${this.handedIn.length}`,
+          ref: `fil-${sequence}`,
           kind: 'file',
           name,
           size: bytes?.length ?? 0,
@@ -2696,9 +2699,7 @@ export class MockApi {
       // The working material (D176 item 5): a question sent with a space takes it for its conversation, and keeps the
       // files handed in for it; an answer that kept a table of a read too long for the model says what it kept.
       if (!handed && body.material) {
-        const files = (this.spaces.get(body.material) ?? []).filter(
-          i => !this.threads.some(t => t.messages.some(m => m.meta?.material?.items.some(r => r.ref === i.ref))),
-        );
+        const files = (this.spaces.get(body.material) ?? []).filter(i => body.materialRefs?.includes(i.ref));
         if (!this.materialOf.has(response.conversationId)) this.materialOf.set(response.conversationId, body.material);
         const asked = [...response.thread.messages].reverse().find(m => m.role === 'user');
         if (asked && files.length)

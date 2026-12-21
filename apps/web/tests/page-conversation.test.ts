@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  ConversationInput,
   OPEN_PAGE_KEY_MAX,
   OPEN_THING_INPUT_MAX,
+  checkContract,
+  matchesWrittenTurn,
   stableJson,
+  turnPageHash,
+  turnRequestKey,
   type Chip,
   type EntitySource,
   type Thread,
 } from '@clew/contracts';
+import { WORKBENCH_ITEMS_MAX } from '@clew/contracts/workbench';
 import {
   SUBJECT_MAX,
   UNNAMED_PERSON,
@@ -26,7 +32,7 @@ import {
   sourceReads,
   withPageThing,
 } from '../src/components/conversation/page-conversation';
-import { turnInput } from '../src/components/conversation/turns';
+import { keyFor, turnInput } from '../src/components/conversation/turns';
 
 type Message = Thread['messages'][number];
 const asked = (chips: Chip[], id = 'q'): Message => ({
@@ -688,9 +694,72 @@ describe('the thing goes with a question to Clew, never to another system’s as
       beside: 'thread:t1',
       current: 'c1',
       handed: { id: 'kunskap:hr', name: 'HR-assistenten', source: 'Kunskapsbanken' },
+      material: {
+        space: '00000000-0000-4000-8000-000000000001',
+        items: [{ ref: 'a', name: 'budget.csv', kind: 'file' }],
+      },
       page,
       thing,
     });
     expect(request).toEqual({ text: 'Hur går det?', chips: [], conversationId: 'c1', assistant: 'kunskap:hr' });
+  });
+});
+
+describe('working material attached to a question and its retries', () => {
+  const text = 'Vad står på agendan?';
+  const space = '00000000-0000-4000-8000-000000000001';
+  const otherSpace = '00000000-0000-4000-8000-000000000002';
+  const items = ['b', 'a'].map(ref => ({ ref, name: ref + '.csv', kind: 'file' as const }));
+  const request = turnInput({ text, current: null, chips: [], material: { space, items } });
+
+  test('only the space and new file refs go with the question, also on a follow-up', () => {
+    expect(request).toEqual({ text, chips: [], material: space, materialRefs: ['b', 'a'] });
+    const next = turnInput({ text, current: 'c1', chips: [], material: { space, items: [items[1]!] } });
+    expect(next).toEqual({ text, conversationId: 'c1', chips: [], material: space, materialRefs: ['a'] });
+    expect(turnInput({ text, current: 'c1', chips: [], material: { space, items: [] } })).toEqual({
+      text,
+      conversationId: 'c1',
+      chips: [],
+    });
+  });
+
+  test('the refs form a bounded nonempty set of workbench keys', () => {
+    expect(checkContract(ConversationInput, request)).toBe(true);
+    const full = Array.from({ length: WORKBENCH_ITEMS_MAX }, (_, i) => 'file-' + i);
+    expect(checkContract(ConversationInput, { ...request, materialRefs: full })).toBe(true);
+    for (const materialRefs of [[], ['a', 'a'], ['not/a/ref'], [...full, 'extra']])
+      expect(checkContract(ConversationInput, { ...request, materialRefs })).toBe(false);
+  });
+
+  test('the same files in a different order reuse the key and recover the same written question', async () => {
+    const first = keyFor(null, request);
+    const hash = await turnPageHash(request);
+    expect(hash).toBeTruthy();
+    const question = { ...asked([]), meta: { turn: first.turn, turnPageHash: hash! } };
+    const written = thread('c1', question.createdAt, [question, answer]);
+    const reordered = { ...request, materialRefs: ['a', 'b'] };
+    expect(keyFor(first, reordered).turn).toBe(first.turn);
+    expect(request.materialRefs).toEqual(['b', 'a']);
+    expect(await matchesWrittenTurn(written, 0, reordered)).toBe(true);
+    for (const other of [
+      { ...request, material: otherSpace },
+      { ...request, materialRefs: ['a'] },
+      { ...request, materialRefs: ['a', 'c'] },
+      { text, material: space },
+      { text },
+    ]) {
+      expect(keyFor(first, other).turn).not.toBe(first.turn);
+      expect(await matchesWrittenTurn(written, 0, other)).toBe(false);
+    }
+  });
+
+  test('without uploads the original page key and the no-context key are stable', async () => {
+    const page = { subject: 'person:p-anna', label: 'Om Anna' };
+    const thing = { kind: 'person' as const, id: 'p-anna' };
+    expect(turnRequestKey({ text, page, thing })).toBe(
+      JSON.stringify([text, null, null, false, [], null, stableJson([page.subject, thing])]),
+    );
+    expect(await turnPageHash({})).toBeNull();
+    expect(turnRequestKey({ text })).toBe(JSON.stringify([text, null, null, false, [], null, null]));
   });
 });

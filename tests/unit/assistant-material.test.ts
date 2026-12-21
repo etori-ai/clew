@@ -8,6 +8,7 @@ import {
   type Connector,
 } from '../../packages/connectors/src/index';
 import { WORKBENCH_FILE_ENDINGS, WORKBENCH_BYTES_MAX } from '../../packages/contracts/src/workbench';
+import { InputError } from '../../apps/server/src/context';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { threadAccess } from '../../apps/server/src/threads/access';
 import { assistantUsecases, type AssistantDeps } from '../../apps/server/src/assistant';
@@ -564,7 +565,15 @@ describe('a read too long for the model, kept as a table (D176 item 5)', () => {
     const answer = turn.thread.messages[1]!.meta!;
     expect(answer.material).toEqual({
       space: put.claim.space,
-      items: [{ ref: 'item-1', kind: 'table', name: 'Fakturor · Ekonomisystemet', rows: 150 }],
+      items: [
+        {
+          ref: 'item-1',
+          kind: 'table',
+          name: 'Fakturor · Ekonomisystemet',
+          rows: 150,
+          origin: { connector: 'ekonomi', capability: 'ekonomi.fakturor' },
+        },
+      ],
     });
     expect(answer.materialSteps).toEqual([
       { kind: 'keep', items: ['item-1'] },
@@ -864,4 +873,96 @@ describe('the names the model asks the material by (D176 item 5)', () => {
     for (const h of taken) expect(h).toMatch(/^[a-z][a-z0-9_]{0,30}$/);
     expect(keptName('Fakturor/leverantörer', 'Ekonomi')).toBe('Fakturor-leverantörer · Ekonomi');
   });
+});
+
+test('closing computation removes a saved table while uploaded files are still usable', async () => {
+  const s = seen();
+  let first = true;
+  const w = world({
+    generate: async req => {
+      const f = first
+        ? model([['ekonomi__fakturor', {}]], 'Första', s)
+        : model(
+            [
+              ['clew__query', { table: 'fakturor', sql: SQL }],
+              ['clew__query', { table: 'budget_2026', sql: SQL }],
+            ],
+            'Andra',
+            s,
+          );
+      first = false;
+      return f(req);
+    },
+  });
+  const { space } = await handIn(w);
+  const a = await w.assistant.converse(hillevi, { text: 'Fakturorna?', material: space });
+  expect(w.wb.puts.filter(p => p.claim.kind === 'table')).toHaveLength(1);
+  w.registry.govern('ekonomi', openGovernance());
+  expect(w.registry.mayCompute('ekonomi', 'ekonomi.fakturor')).toBe(false);
+  await w.assistant.converse(hillevi, { text: 'Hur många?', conversationId: a.conversationId });
+  expect(s.outputs[1]?.output.problem).toContain('Det finns ingen tabell');
+  expect(s.outputs[2]?.output.rader).toBeDefined();
+  expect(w.wb.calls.filter(c => c.path.includes('query'))).toHaveLength(1);
+});
+
+test('retry identifies the space and files even after expiry, and excludes concurrent uploads', async () => {
+  const s = seen();
+  const w = world({ compute: false, generate: model([], 'Svar för A', s) });
+  const a = await handIn(w, 'A.csv');
+  const b = await handIn(w, 'B.csv', a.space);
+  const c = await handIn(w, 'C.csv');
+  const input = { text: 'Vad är totalen?', turn: 'material-identity', material: a.space, materialRefs: [a.item.ref] };
+  const x = await w.assistant.converse(hillevi, input);
+  expect(x.thread.messages[0]?.meta?.material?.items.map(i => i.name)).toEqual(['A.csv']);
+  expect(s.system).not.toContain('B.csv');
+  await expect(w.assistant.converse(hillevi, { ...input, material: c.space })).rejects.toBeInstanceOf(InputError);
+  await expect(w.assistant.converse(hillevi, { ...input, materialRefs: [b.item.ref] })).rejects.toBeInstanceOf(
+    InputError,
+  );
+  w.wb.expire('hillevi', a.space, a.item.ref);
+  expect((await w.assistant.converse(hillevi, input)).conversationId).toBe(x.conversationId);
+  const next = { text: 'Och den här?', conversationId: x.conversationId };
+  await expect(
+    w.assistant.converse(hillevi, { ...next, material: c.space, materialRefs: [c.item.ref] }),
+  ).rejects.toBeInstanceOf(InputError);
+  await expect(
+    w.assistant.converse(hillevi, { ...next, material: a.space, materialRefs: [a.item.ref] }),
+  ).rejects.toBeInstanceOf(InputError);
+  await expect(w.assistant.converse(hillevi, { ...next, materialRefs: [b.item.ref] })).rejects.toBeInstanceOf(
+    InputError,
+  );
+  const result = await w.assistant.converse(hillevi, { ...next, material: a.space, materialRefs: [b.item.ref] });
+  expect(result.thread.messages[2]?.meta?.material?.items.map(i => i.name)).toEqual(['B.csv']);
+});
+
+test('a joined table loses computation access at dispatch, even if it was in the prompt', async () => {
+  const s = seen();
+  let first = true;
+  const w = world({
+    generate: async req => {
+      if (first) {
+        first = false;
+        return model([['ekonomi__fakturor', {}]], 'Första', s)(req);
+      }
+      w.registry.setRefresh(async () => {
+        w.registry.govern('ekonomi', openGovernance());
+      });
+      return model(
+        [
+          [
+            'clew__query',
+            { table: 'budget_2026', with: [{ table: 'fakturor' }], sql: 'SELECT count(*) FROM t, fakturor' },
+          ],
+        ],
+        'Inget svar.',
+        s,
+      )(req);
+    },
+  });
+  const { space } = await handIn(w);
+  const a = await w.assistant.converse(hillevi, { text: 'Fakturorna?', material: space });
+  await w.assistant.converse(hillevi, { text: 'Jämför', conversationId: a.conversationId });
+  expect(s.system).toContain('- fakturor:');
+  expect(s.outputs[1]?.output).toHaveProperty('error');
+  expect(w.wb.calls.some(c => c.path.endsWith('.query'))).toBe(false);
 });
