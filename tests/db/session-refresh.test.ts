@@ -253,10 +253,8 @@ test('refreshes waiting for the provider hold no connection, more of them at onc
   }) as typeof fetch;
   const signedIn = Promise.allSettled(waiting.map(s => authenticate(s.raw)));
   try {
-    for (const until = Date.now() + 4000; asked < waiting.length && Date.now() < until;)
-      await new Promise(resolve => setTimeout(resolve, 10));
     // Every refresh is at the provider, none holds a connection, and the database answers the next query.
-    expect(asked).toBe(waiting.length);
+    await expect.poll(() => asked, { interval: 10, timeout: 4_000 }).toBe(waiting.length);
     expect(await databaseAnswers(1000)).toBe(true);
     answer.resolve();
     expect((await signedIn).map(s => s.status === 'fulfilled' && s.value.context.id)).toEqual(
