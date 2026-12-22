@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createVerifier } from './verification.mjs';
 import { manifest, CONNECTOR } from './manifest.mjs';
-import { dateIn, seed, shortDate, staffOf, substitutesOf } from './fixture.mjs';
+import { dateIn, people, seed, shortDate, staffOf, substitutesOf } from './fixture.mjs';
 import { memoryState } from './state.mjs';
 
 export { manifest };
@@ -89,14 +89,25 @@ export function createConnector({
         date,
         rows: shifts()
           .filter(s => s.date === date && units.includes(s.unitId))
-          .map(s => ({
-            ref: `timesheet:shift:${s.employee.split(':').pop()}:${s.date}`,
-            person: s.employee,
-            start: s.start,
-            end: s.end,
-            ward: s.ward,
-            absent: away.some(a => a.person === s.employee && a.date === s.date),
-          })),
+          .map(s => {
+            const shift = {
+              start: s.start,
+              end: s.end,
+              ward: s.ward,
+              absent: away.some(a => a.person === s.employee && a.date === s.date),
+            };
+            // Who works the shift is told by user name, the key Clew knows them by (D97 item 6), and only of the staff
+            // of a unit the manager leads. Anyone else on the ward's roster is a colleague without a key, and without
+            // the ref, which holds their employment number.
+            const who = inUnit(actor, s.employee) ? people[s.employee] : undefined;
+            if (!who) return { name: 'En kollega', ...shift };
+            return {
+              ref: `timesheet:shift:${s.employee.split(':').pop()}:${s.date}`,
+              person: who.userName,
+              name: who.name,
+              ...shift,
+            };
+          }),
       };
     },
     'timesheet.lookup': (actor, input) => {

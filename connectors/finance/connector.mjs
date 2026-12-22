@@ -121,24 +121,40 @@ export function createConnector({
     { id: 'received', at: inv.issued + 'T09:00:00.000Z', title: 'Faktura mottagen', detail: inv.supplier },
     ...(approved()[inv.ref] ? [{ id: 'approved', at: approved()[inv.ref], title: 'Attesterad' }] : []),
   ];
+  /** The budget year: the year the records were seeded for, whose whole the budget and the forecast are about. */
+  const wholeYear = () => `helår ${records().seededOn.slice(0, 4)}`;
+  /**
+   * The deviation as a person reads it: the size of the difference, and in words which side of the budget the forecast
+   * is on, so no reader has to know a sign convention. The system's reported driver goes with it.
+   */
+  const deviationWords = b => {
+    const over = b.forecast > b.budget;
+    const share = Math.abs(deviation(b)).toLocaleString('sv-SE');
+    const side = b.forecast === b.budget ? 'i nivå med budget' : `${over ? 'över' : 'under'} budget (${share} %)`;
+    return b.driver ? `${side}, största orsak: ${b.driver}` : side;
+  };
+  // The same cost centre and year as `finance.budget`. Every figure says both in `period`, what the figure is about,
+  // so Clew says them once under the three.
   const budgetMetrics = actor => {
     const b = budgetOf(actor);
-    return b
-      ? [
-          ['budget', 'Budget', b.budget],
-          ['forecast', 'Prognos', b.forecast],
-          ['outcome', 'Utfall', b.outcome],
-        ].map(([id, label, value]) => ({
-          id,
-          label,
-          value,
-          unit: 'kr',
-          period: 'Aktuellt budgetår',
-          dataAt: today() + 'T00:00:00.000Z',
-          tone: id === 'forecast' && b.forecast > b.budget ? 'warn' : 'none',
-          ...(id === 'forecast' ? { target: b.budget, comparison: 'Mot budget' } : {}),
-        }))
-      : [];
+    if (!b) return [];
+    const about = {
+      unit: 'kr',
+      period: `Kostnadsställe ${b.costCentre}, ${wholeYear()}`,
+      dataAt: today() + 'T00:00:00.000Z',
+    };
+    return [
+      { id: 'budget', label: 'Budget', value: b.budget, tone: 'none', ...about },
+      { id: 'forecast', label: 'Prognos', value: b.forecast, tone: 'none', ...about },
+      {
+        id: 'deviation',
+        label: 'Avvikelse',
+        value: Math.abs(b.forecast - b.budget),
+        tone: b.forecast > b.budget ? 'warn' : 'ok',
+        comparison: deviationWords(b),
+        ...about,
+      },
+    ];
   };
   const budgetSeries = (actor, chart) => {
     const b = budgetOf(actor);
@@ -234,7 +250,7 @@ export function createConnector({
       const b = budgetOf(actor);
       if (!b) return { label: 'Inget kostnadsställe för enheten', deviationPct: 0, driver: '', budget: 0, forecast: 0 };
       return {
-        label: `Kostnadsställe ${b.costCentre}`,
+        label: `Kostnadsställe ${b.costCentre}, ${wholeYear()}`,
         deviationPct: deviation(b),
         driver: b.driver,
         budget: b.budget,

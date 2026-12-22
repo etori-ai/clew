@@ -1,6 +1,7 @@
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
-import { receipt, type Actor } from '../../packages/connectors/src/index';
+import type { Metric } from '../../packages/contracts/src/index';
+import { modelReading, receipt, type Actor } from '../../packages/connectors/src/index';
 import { checkConnector } from '../../packages/connectors/src/check';
 import { manifestProblems, parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
 import { createConnector, manifest as financeManifest } from '../../connectors/finance/connector.mjs';
@@ -170,7 +171,9 @@ describe('the finance fixture connector', () => {
     expect((await registry.scan(leadsTheSchool)).map(d => [d.topic, d.items?.length])).toEqual([
       ['finance:invoices', 3],
     ]);
-    expect(await registry.run(leadsTheSchool, 'finance.budget', {})).toMatchObject({ label: 'Kostnadsställe KS-4410' });
+    expect(await registry.run(leadsTheSchool, 'finance.budget', {})).toMatchObject({
+      label: 'Kostnadsställe KS-4410, helår 2026',
+    });
     // The figure is one unit's, the unit Clew says Läget of: the one she is employed on when she leads it. Leading the
     // department too, it is the department's, for which the system holds no budget; the school's invoices are still
     // hers to attest.
@@ -194,10 +197,66 @@ describe('the finance fixture connector', () => {
       opens: { capability: 'finance.budget', title: 'Budget mot prognos' },
     });
     expect(await registry.run(hillevi, 'finance.budget', {})).toMatchObject({
-      label: 'Kostnadsställe KS-4410',
+      label: 'Kostnadsställe KS-4410, helår 2026',
       deviationPct: -1.9,
+      driver: 'vikarier, 710 tkr',
     });
     expect((await registry.areas(stranger))[0]!.figure).toBeNull();
+  });
+  test('the budget in figures is one group of three about one cost centre and year, with the side of the budget in words', async () => {
+    const { registry, state } = stack();
+    type Metrics = { metrics: Metric[] };
+    const about = {
+      unit: 'kr',
+      period: 'Kostnadsställe KS-4410, helår 2026',
+      dataAt: '2026-11-04T00:00:00.000Z',
+    };
+    const answer = await registry.run<Metrics>(hillevi, 'finance.metrics', {});
+    expect(answer.metrics).toEqual([
+      { id: 'budget', label: 'Budget', value: 37_400_000, tone: 'none', ...about },
+      { id: 'forecast', label: 'Prognos', value: 38_110_000, tone: 'none', ...about },
+      {
+        id: 'deviation',
+        label: 'Avvikelse',
+        value: 710_000,
+        tone: 'warn',
+        comparison: 'över budget (1,9 %), största orsak: vikarier, 710 tkr',
+        ...about,
+      },
+    ]);
+    // The two budget reads are about the same cost centre, year and amounts.
+    const detail = await registry.run<{ label: string; budget: number; forecast: number }>(
+      hillevi,
+      'finance.budget',
+      {},
+    );
+    expect([detail.label, detail.budget, detail.forecast]).toEqual([
+      about.period,
+      answer.metrics[0]!.value!,
+      answer.metrics[1]!.value!,
+    ]);
+    // The model reads the figures, amounts of a cost centre and no personal data, with what they are about in words.
+    const { capability } = registry.find('finance.metrics')!;
+    expect(capability.view).toEqual({ kind: 'metrics', body: 'metrics' });
+    expect(modelReading(capability.view, capability.title, answer)).toMatchObject({
+      metrics: [
+        { label: 'Budget', value: 37_400_000, unit: 'kr', period: about.period },
+        { label: 'Prognos', value: 38_110_000 },
+        { label: 'Avvikelse', value: 710_000, comparison: 'över budget (1,9 %), största orsak: vikarier, 710 tkr' },
+      ],
+    });
+    // Under the budget and level with it, the words follow and the number keeps no sign.
+    const records = state.get<{ budgets: Array<Record<string, unknown>> }>('records');
+    const deviationAt = async (forecast: number) => {
+      state.set('records', { ...records, budgets: [{ ...records.budgets[0], forecast, driver: '' }] });
+      const { value, tone, comparison } = (await registry.run<Metrics>(hillevi, 'finance.metrics', {})).metrics[2]!;
+      return [value, tone, comparison];
+    };
+    expect(await deviationAt(37_026_000)).toEqual([374_000, 'ok', 'under budget (1 %)']);
+    expect(await deviationAt(37_400_000)).toEqual([0, 'ok', 'i nivå med budget']);
+    // A unit without a cost centre has no figures, never zeros.
+    expect(await registry.run<Metrics>(stranger, 'finance.metrics', {})).toEqual({ metrics: [] });
+    await expect(registry.run(hassan, 'finance.metrics', {})).rejects.toThrow(/behörighet/);
   });
   test('attest answers row by row with one unknown, once per operation id, undoable and read back', async () => {
     const { registry, state } = stack();
