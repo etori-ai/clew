@@ -124,14 +124,32 @@ export function createConnector({
   /** The budget year: the year the records were seeded for, whose whole the budget and the forecast are about. */
   const wholeYear = () => `helår ${records().seededOn.slice(0, 4)}`;
   /**
+   * The reported driver without the sign of its amount, "vikarier −710 tkr" as "vikarier, 710 tkr": which side of the
+   * budget it is on is said in words, and a minus beside "över budget" would contradict them. Records keep the text they
+   * were stored with, so it is worded where it is read. A sign stands before a digit, at the start, after a space or in
+   * a parenthesis; the hyphen in "KS-4410" and the dash in "4 – 6" are none. Several signed amounts may pull in opposite
+   * directions, which their signs alone tell: then there is no such wording.
+   */
+  const driverWords = b => {
+    let signs = 0;
+    const words = (b.driver ?? '').replace(/(^|\(|\S\s+)[-−–+](\s?)(?=\d)/g, (found, before, space) => {
+      if (space && /^\d/.test(before)) return found;
+      signs++;
+      return /^[\p{L}\d)]/u.test(before) ? before.trimEnd() + ', ' : before;
+    });
+    return signs > 1 ? undefined : words;
+  };
+  /**
    * The deviation as a person reads it: the size of the difference, and in words which side of the budget the forecast
-   * is on, so no reader has to know a sign convention. The system's reported driver goes with it.
+   * is on, so no reader has to know a sign convention. The system's reported driver goes with it, where it can be
+   * said without a sign.
    */
   const deviationWords = b => {
     const over = b.forecast > b.budget;
     const share = Math.abs(deviation(b)).toLocaleString('sv-SE');
     const side = b.forecast === b.budget ? 'i nivå med budget' : `${over ? 'över' : 'under'} budget (${share} %)`;
-    return b.driver ? `${side}, största orsak: ${b.driver}` : side;
+    const driver = driverWords(b);
+    return driver ? `${side}, största orsak: ${driver}` : side;
   };
   // The same cost centre and year as `finance.budget`. Every figure says both in `period`, what the figure is about,
   // so Clew says them once under the three.
@@ -252,7 +270,7 @@ export function createConnector({
       return {
         label: `Kostnadsställe ${b.costCentre}, ${wholeYear()}`,
         deviationPct: deviation(b),
-        driver: b.driver,
+        driver: driverWords(b) ?? b.driver,
         budget: b.budget,
         forecast: b.forecast,
       };

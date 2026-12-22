@@ -258,6 +258,35 @@ describe('the finance fixture connector', () => {
     expect(await registry.run<Metrics>(stranger, 'finance.metrics', {})).toEqual({ metrics: [] });
     await expect(registry.run(hassan, 'finance.metrics', {})).rejects.toThrow(/behörighet/);
   });
+  test('the driver is said without the sign it was stored with, so no minus stands beside "över budget"', async () => {
+    const { registry, state } = stack();
+    const records = state.get<{ budgets: Array<Record<string, unknown>> }>('records');
+    const over = 'över budget (1,9 %)';
+    const cause = (driver: string) => `${over}, största orsak: ${driver}`;
+    // As stored, then the deviation's words in `finance.metrics` and "Orsak" in `finance.budget`.
+    for (const [stored, comparison, driver] of [
+      // A record stored before the seed's text changed, and the seed's text as it is.
+      ['vikarier −710 tkr', cause('vikarier, 710 tkr'), 'vikarier, 710 tkr'],
+      ['vikarier, 710 tkr', cause('vikarier, 710 tkr'), 'vikarier, 710 tkr'],
+      ['vikarier: -710 tkr', cause('vikarier: 710 tkr'), 'vikarier: 710 tkr'],
+      ['vikarier (+710 tkr)', cause('vikarier (710 tkr)'), 'vikarier (710 tkr)'],
+      ['konto 4010 −710 tkr', cause('konto 4010, 710 tkr'), 'konto 4010, 710 tkr'],
+      ['−710 tkr, vikarier', cause('710 tkr, vikarier'), '710 tkr, vikarier'],
+      // No amount, and dashes that are no sign.
+      ['vikarier', cause('vikarier'), 'vikarier'],
+      ['vikarier i KS-4410, åk 4 – 6', cause('vikarier i KS-4410, åk 4 – 6'), 'vikarier i KS-4410, åk 4 – 6'],
+      // Amounts on opposite sides are told apart by their signs alone: left out of the sentence, whole as the cause.
+      ['vikarier −900 tkr, el +190 tkr', over, 'vikarier −900 tkr, el +190 tkr'],
+      ['', over, ''],
+    ] as const) {
+      state.set('records', { ...records, budgets: [{ ...records.budgets[0], driver: stored }] });
+      const { metrics } = await registry.run<{ metrics: Metric[] }>(hillevi, 'finance.metrics', {});
+      expect(metrics[2]!.comparison, stored).toBe(comparison);
+      expect((await registry.run<{ driver: string }>(hillevi, 'finance.budget', {})).driver, stored).toBe(driver);
+      // Reading rewrites nothing the source holds.
+      expect(state.get<typeof records>('records').budgets[0]!.driver).toBe(stored);
+    }
+  });
   test('attest answers row by row with one unknown, once per operation id, undoable and read back', async () => {
     const { registry, state } = stack();
     const refs = ['finance:inv:55120', 'finance:inv:55121', 'finance:inv:55140'];
