@@ -29,7 +29,19 @@ keeps each read with its input where the read declares a view, and "Underlag" on
 unfolds, the recorded view first and open, the others read only when unfolded. "Ändrat sedan svaret" was built the same day
 (D138 item 9's fourth amendment): a badge and one line over a read's rows, on Start and on the conversation's page,
 only where the answer's count and today's are of the same read by a connected system. A person's name in a row, the
-conversation page's other changes and "Uppdatera svaret" are not built.
+conversation page's other changes and "Uppdatera svaret" came on 2026-12-22, below.
+
+On 2026-12-22 the rest of the web side of step 2, and step 6, were built (D138 item 9's fifth amendment): the
+conversation's page draws "Underlag" by the card's own mapping for an answer that kept its reads, and passes Min AI in
+its trail; a row that names a person by key says the name the reader may see; the menu of models is drawn only where
+there is a choice; a read offers a way out only where its page holds more; on Start the exchange before the newest one
+stands folded over it; and "Till följdfrågan" gives the focus to the field at the card's foot, since no slot of
+Astryx's docks a field to a card without covering the board under it. Tests: `apps/web/tests/start-answer.test.ts`,
+`apps/web/tests/subject-names.test.ts`, `tests/a11y/hem.spec.ts` and `tests/a11y/answer.spec.ts`. No manual pass with a
+screen reader has been made. The same day steps 4, 5 and 7 followed: "Uppdatera svaret" beside "Ändrat sedan svaret"
+(D181); a row that says which other read under the answer names the same person by key; a read that holds nothing told
+apart from one that could not be read, which can be read again where it stands; and the budget as one group of key
+figures. "N träffar av M" is not built, since no source answers M, and no line sums the reads up.
 
 The same day the gap in finding 3 was closed in the HR fixture, on the product owner's word after the second review:
 `hr.whoIsOn` declares a table of the day's shifts and a new read, `hr.absentToday` ("Frånvarande i dag"), a table of

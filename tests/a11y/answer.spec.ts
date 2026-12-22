@@ -411,6 +411,179 @@ test.describe('the cards in a conversation', () => {
 });
 
 /**
+ * The conversation's page gives the same account of an answer as the card on Start (plan step 2, 2026-12-22): an answer
+ * that kept its reads with their inputs draws them under "Underlag", in place of its calls and its one card; the trail
+ * passes Min AI; the two sides are spoken by name; and the model is a choice only where there is one to make.
+ */
+test.describe('the conversation’s page and the card on Start', () => {
+  const HOLDINGS = { capability: 'competence.holdings', input: { person: 'anna.lindqvist' }, rows: 6 };
+  const ATTENTION = { capability: 'competence.attention', input: {}, rows: 4 };
+  const kept = (): Thread => ({
+    ...competenceConversation,
+    messages: competenceConversation.messages.map(m =>
+      m.id === 'k2'
+        ? { ...m, meta: { ...m.meta, evidence: [HOLDINGS] } }
+        : m.id === 'k4'
+          ? { ...m, meta: { ...m.meta, evidence: [HOLDINGS, ATTENTION] } }
+          : m,
+    ),
+  });
+
+  test('each answer has its Underlag: the newest one’s view open and read, everything else folded and read only when unfolded, with no calls and no second card', async ({
+    page,
+    api,
+  }) => {
+    api.competenceTypes = competenceTypes();
+    api.threads = [...api.threads, kept()];
+    const reads: string[] = [];
+    page.on('request', r => {
+      const read = /\/api\/cap\/(competence\.[a-z]+)/.exec(r.url());
+      if (read) reads.push(read[1]!);
+    });
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    const grounds = log.getByRole('group', { name: 'Underlag', exact: true });
+    await expect(grounds).toHaveCount(2);
+    const newest = grounds.nth(1);
+    await expect(newest.getByRole('link', { name: 'Maria Källström', exact: true })).toBeVisible();
+    // The view the turn recorded leads, open; the other read of the same answer is folded under it.
+    const folds = newest.getByRole('button', { name: / · Kompetens · / });
+    await expect(folds).toHaveCount(2);
+    await expect(folds.nth(0)).toHaveAccessibleName(/^Krav som inte uppfylls/);
+    await expect(folds.nth(0)).toHaveAttribute('aria-expanded', 'true');
+    await expect(folds.nth(1)).toHaveAccessibleName('Mina kompetenser · Kompetens · 6 rader');
+    await expect(folds.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    // The answer names one of four rows, so the list's page holds more.
+    await expect(
+      newest.getByRole('link', { name: 'Öppna hela listan: Krav som inte uppfylls', exact: true }),
+    ).toBeVisible();
+    const older = grounds.nth(0).getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 rader' });
+    await expect(older).toHaveAttribute('aria-expanded', 'false');
+    expect(reads).toEqual(['competence.attention']);
+    await expect(log.getByText(/^Läste |verktygsanrop/)).toHaveCount(0);
+    await expect(log.getByRole('link', { name: 'Visa allt' })).toHaveCount(0);
+    await older.focus();
+    await page.keyboard.press('Enter');
+    await expect(grounds.nth(0).getByText('Brandskydd', { exact: true })).toBeVisible();
+    await expect(older).toBeFocused();
+    expect(reads).toEqual(['competence.attention', 'competence.holdings']);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a follow-up leaves the folds of the answer before it as the person had them', async ({ page, api }) => {
+    api.competenceTypes = competenceTypes();
+    api.threads = [...api.threads, kept()];
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    const fold = log.getByRole('button', { name: /^Krav som inte uppfylls/ });
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const name = await fold.textContent();
+    await composer(page).fill('Vem är på plats?');
+    await composer(page).press('Enter');
+    await expect(log).toContainText('Tio personer är på plats i dag.');
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(fold).toHaveText(name!);
+  });
+
+  test('the trail is the site, Min AI and the conversation’s title, and the two sides are spoken as Du and Assistenten', async ({
+    page,
+    api,
+  }) => {
+    api.threads = [...api.threads, kept()];
+    await open(page, '/conversations/kompetens');
+    const trail = page.getByRole('navigation', { name: 'Du är här', exact: true });
+    await expect(trail.getByRole('link')).toHaveCount(2);
+    await expect(trail.getByRole('link').nth(0)).toHaveAttribute('href', '/');
+    await expect(trail.getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('href', '/conversations');
+    await expect(trail).toContainText('När går Annas brandskydd ut?');
+    const log = page.getByRole('log');
+    await expect(log.getByRole('article', { name: 'Du', exact: true })).toHaveCount(2);
+    await expect(log.getByRole('article', { name: 'Assistenten', exact: true })).toHaveCount(2);
+    await expect(log.getByRole('article')).toHaveCount(4);
+    await page.setViewportSize(narrow);
+    await expect(trail.getByRole('link', { name: 'Min AI', exact: true })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await trail.getByRole('link', { name: 'Min AI', exact: true }).click();
+    await expect(page).toHaveURL('/conversations');
+  });
+
+  const changed = (over: Partial<Thread['messages'][number]['meta'] & object> = {}): Thread => ({
+    ...kept(),
+    messages: kept().messages.map(m =>
+      m.id === 'k3'
+        ? { ...m, meta: { ...m.meta, ...over } }
+        : m.id === 'k4'
+          ? { ...m, meta: { ...m.meta, evidence: [{ ...ATTENTION, rows: 3 }] } }
+          : m,
+    ),
+  });
+
+  test('Uppdatera svaret adds the new exchange last, leaves the earlier answer as it stood, and holds its focus; a failure says so beside it', async ({
+    page,
+    api,
+  }) => {
+    api.competenceTypes = competenceTypes();
+    api.threads = [...api.threads, changed()];
+    api.refreshFails = 'Svaret kunde inte uppdateras. Det tidigare svaret står kvar. Försök igen om en stund.';
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    const old = log.getByRole('group', { name: 'Underlag', exact: true }).nth(1);
+    const press = old.getByRole('button', { name: 'Uppdatera svaret', exact: true });
+    await expect(log.getByRole('button', { name: 'Uppdatera svaret' })).toHaveCount(1);
+    await press.focus();
+    await page.keyboard.press('Enter');
+    await expect(old.getByText(api.refreshFails)).toBeVisible();
+    await expect(log.getByRole('article')).toHaveCount(4);
+    await expect(press).toBeFocused();
+    api.refreshFails = null;
+    const release = api.holdAnswer();
+    await page.keyboard.press('Enter');
+    await expect(press).toBeDisabled();
+    await expect(old.getByText(/kunde inte uppdateras/)).toHaveCount(0);
+    release();
+    await expect(log.getByText('Det uppdaterade svaret.', { exact: true })).toBeVisible();
+    await expect(log.getByRole('article')).toHaveCount(6);
+    await expect(log.getByText('Maria Källströms brandskydd går ut 20 januari 2027.', { exact: true })).toBeVisible();
+    await expect(press).toBeFocused();
+    await expect(composer(page)).toHaveText('');
+    expect(api.refreshes).toHaveLength(2);
+    // The same answer pressed again after a failure goes under the same key.
+    expect(api.refreshes[1]).toEqual(api.refreshes[0]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('an answer the rule refuses says that its read has changed and offers no refresh', async ({ page, api }) => {
+    api.competenceTypes = competenceTypes();
+    api.threads = [...api.threads, changed({ chips: [{ ref: 'event:e1', kind: 'event', label: 'Rektorsmöte' }] })];
+    await open(page, '/conversations/kompetens');
+    const log = page.getByRole('log');
+    await expect(log.getByText('Ändrat sedan svaret', { exact: true })).toBeVisible();
+    await expect(log.getByRole('button', { name: 'Uppdatera svaret' })).toHaveCount(0);
+  });
+
+  for (const choices of [1, 2])
+    test(`with ${choices} model${choices > 1 ? 's' : ''} to choose from the box ${choices > 1 ? 'offers the choice' : 'offers none, and a question is asked as before'}`, async ({
+      page,
+      api,
+    }) => {
+      api.modelChoices = choices;
+      api.threads = [...api.threads, kept()];
+      await open(page, '/conversations/kompetens');
+      await expect(composer(page)).toBeVisible();
+      const menu = page.getByRole('button', { name: /^Modell:/ });
+      if (choices > 1) {
+        await menu.click();
+        await expect(page.getByRole('group', { name: 'Modell' }).getByRole('menuitemradio')).toHaveCount(2);
+        return;
+      }
+      await expect(menu).toHaveCount(0);
+      await composer(page).fill('Vem är på plats?');
+      await composer(page).press('Enter');
+      await expect(page.getByRole('log')).toContainText('Tio personer är på plats i dag.');
+    });
+});
+
+/**
  * A conversation about a thing (D126 rules 2 and 5, board Samtal): "Öppna i Min AI" in the assistant's pane on a thing's
  * page (D136 item 9) lands on a new conversation's page, `/conversations/new` with the thing in its address, before
  * anything is asked in the pane. The header names the thing, the thing stands

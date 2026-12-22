@@ -2011,6 +2011,15 @@
       "status": "provisional (chosen by the product owner, accepted when an installation has exercised the four kinds of mandate and stopped a queued action after revocation)",
       "date": "2026-12-14",
       "area": "product, identity"
+    },
+    {
+      "key": "D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation",
+      "number": 181,
+      "path": "docs/decisions/D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation.md",
+      "title": "D181 · An answer is refreshed by a read-only turn in the same conversation",
+      "status": "provisional (product owner, 2026-12-22: \"bygg resterande steg\" after the open item \"Uppdatera svaret\" was listed to them; built with unit tests on the memory adapters; accepted when a person in an installation has refreshed an answer whose reads had changed and one whose source did not answer)",
+      "date": "2026-12-22",
+      "area": "product, assistant"
     }
   ],
   "documents": [
@@ -3250,6 +3259,12 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation.md",
+      "title": "D181 · An answer is refreshed by a read-only turn in the same conversation",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D19-change-notification-is-a-clew-owned-contract.md",
       "title": "D19 · Change notification is a Clew-owned contract: payload-free CloudEvents over HTTP",
       "category": "decision-history",
@@ -4342,6 +4357,7 @@
         "An assistant consulted in a turn",
         "Working material and the workbench",
         "The assistant's own tools, and what it carries out alone",
+        "A refreshed answer",
         "Standing tasks, activity and memory, and Min AI's pages"
       ]
     },

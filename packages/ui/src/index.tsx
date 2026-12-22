@@ -60,6 +60,7 @@ export {
   LayoutPanel,
   VStack,
   HStack,
+  Stack,
   StackItem,
 } from '@astryxdesign/core/Layout';
 export { SideNav, SideNavItem, SideNavSection, SideNavHeading } from '@astryxdesign/core/SideNav';

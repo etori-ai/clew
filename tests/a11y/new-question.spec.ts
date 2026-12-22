@@ -214,6 +214,7 @@ test.describe('Ny fråga at 320 px', () => {
   });
 
   test('reflows without sideways scrolling, both blocks under the box', async ({ page, api }) => {
+    api.modelChoices = 2;
     api.handoverAssistants = [hrAssistant];
     await open(page, '/conversations/new');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting);

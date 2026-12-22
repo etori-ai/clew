@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OpenThing, Thread, ViewRef } from '@clew/contracts';
 import {
   AreaMark,
+  BreadcrumbItem,
+  Breadcrumbs,
   Button,
   Card,
   ChatLayout,
@@ -49,7 +51,7 @@ import {
   withoutSubject,
   type EntitySubjectKind,
 } from '../conversation-about';
-import { mobileQuery, shortQuery, SHELL_WIDTH } from '../components/shell/shell';
+import { mobileQuery, shortQuery, SHELL_WIDTH, SiteName } from '../components/shell/shell';
 import { placeOfRead } from '../components/shell/nav';
 import { Composer } from '../components/conversation/composer';
 import { Transcript } from '../components/conversation/conversation';
@@ -62,6 +64,7 @@ import { PanelBody, answersWithRowsOf } from '../components/views/panel';
 import { useView } from '../components/views/view-read';
 import { BriefSkeleton } from '../components/work/brief';
 import { PageFrame, scrollerOf, type EntryStyle } from '../components/shell/page-frame';
+import { MIN_AI_PAGES } from '../min-ai-address';
 import { recordThing } from '../components/conversation/page-conversation';
 import { EntityPane } from './entity-pane';
 
@@ -324,6 +327,16 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
   // The page names itself in the browser tab (2.4.2). The log speaks its answers and the box keeps the focus, so the
   // change of title is not spoken.
   usePageTitle(heading, false);
+  // Where the conversation stands: the site, Min AI, which holds the person's conversations, and its title, so the way
+  // back to them is in the trail and not only in the row above (review 2026-12-18; D130 item 17).
+  const site = useContext(SiteName);
+  const trail = (
+    <Breadcrumbs label="Du är här" variant="supporting" separator="›">
+      <BreadcrumbItem href="/">{site}</BreadcrumbItem>
+      <BreadcrumbItem href={MIN_AI_PAGES.conversations}>Min AI</BreadcrumbItem>
+      <BreadcrumbItem isCurrent>{heading}</BreadcrumbItem>
+    </Breadcrumbs>
+  );
   const composer = (
     <Composer
       place="conversation"
@@ -376,6 +389,7 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
       <PageFrame
         ask={{ none: 'assistant' }}
         entry={entry}
+        trail={trail}
         title={heading}
         titleId="samtal"
         meta={meta}
@@ -394,6 +408,7 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
     <PageFrame
       ask={{ none: 'assistant' }}
       entry={entry}
+      trail={trail}
       title={heading}
       titleId="samtal"
       meta={meta}

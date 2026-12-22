@@ -517,7 +517,13 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         meta={dayLine(todayDate, unitsLine(user))}
         below={
           stands ? (
-            <HemAnswer threads={threads} row={needRow} foot={<HemQuestion field={line} stacked={mobile} followUp />} />
+            <HemAnswer
+              threads={threads}
+              row={needRow}
+              foot={<HemQuestion field={line} stacked={mobile} followUp />}
+              onFollowUp={() => line.current?.focus()}
+              stacked={mobile}
+            />
           ) : (
             <HemQuestion field={line} stacked={mobile} />
           )

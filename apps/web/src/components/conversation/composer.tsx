@@ -33,9 +33,8 @@ import { MaterialHandIn, MaterialSection, drawerLabel, materialCount, materialSh
 
 /**
  * The model choice (D24), in the composer's footer slot that Astryx keeps for a model selector: the person's models
- * with what each is good for. It is there whenever one of Clew's models answers, also when there is only one, so the
- * box always says which model the next question goes to (D36); without a model the router answers and there is nothing
- * to choose. Choosing saves their own preference on the server, which resolves the model on every question; the toast
+ * with what each is good for. It is there only where there is more than one to choose from (review 2026-12-18): with one
+ * the active choice stands and nothing is offered, and each answer still names the model that wrote it. Choosing saves their own preference on the server, which resolves the model on every question; the toast
  * says which one the next question uses.
  */
 function ModelMenu({ isDisabled }: { isDisabled: boolean }) {
@@ -54,7 +53,7 @@ function ModelMenu({ isDisabled }: { isDisabled: boolean }) {
     onError: e =>
       toast({ body: errorMessage(e, 'Modellen kunde inte väljas.'), isAutoHide: false, uniqueID: 'model-choice' }),
   });
-  if (!status?.current) return null;
+  if (!status?.current || status.choices.length < 2) return null;
   const current = status.current;
   return (
     <DropdownMenu

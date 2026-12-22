@@ -1,4 +1,4 @@
-import { stockholmDate, viewRows } from '@clew/contracts';
+import { rowMark, stockholmDate, viewRows } from '@clew/contracts';
 import type { EvidenceRead, MessageMeta, ThreadMessage, View, ViewRef } from '@clew/contracts';
 import { answerCard, type ViewRows } from './answer-card';
 import { counted, shortDay } from './components/views/panel-labels';
@@ -30,6 +30,79 @@ export function newestExchange(messages: readonly ThreadMessage[]): Exchange | n
     return { question: m, answer: said.slice(at + 1).find(x => x.role === 'assistant') ?? null };
   }
   return null;
+}
+
+/**
+ * The exchange right before the one the card draws, for the fold over the newest question (the product owner's plan of
+ * 2026-12-18, step 2): while a follow-up is on its way (`onWay`) the conversation's newest, whose answer has just left
+ * the card, else the one before it. None where there is no earlier question, or where it has no written answer.
+ */
+export function previousExchange(
+  messages: readonly ThreadMessage[],
+  onWay: boolean,
+): { question: ThreadMessage; answer: ThreadMessage } | null {
+  const newest = newestExchange(messages);
+  const before =
+    onWay || !newest
+      ? newest
+      : newestExchange(
+          messages.slice(
+            0,
+            messages.findIndex(m => m === newest.question),
+          ),
+        );
+  return before?.answer ? { question: before.question, answer: before.answer } : null;
+}
+
+/** From how many characters an answer's own words are taken to push the follow-up field away (`leadsToFollowUp`). */
+const LONG_ANSWER = 900;
+/**
+ * Whether the card on Start offers the way to its follow-up field near its top ("Till följdfrågan"; plan step 6): where
+ * the answer holds what makes the card long, decided from what it holds and never by measuring the card. That is
+ * anything under "Underlag", work items it names, another assistant's answer beside its own, or a long text.
+ */
+export function leadsToFollowUp(answer: ThreadMessage | null, items = 0): boolean {
+  const meta = answer?.meta;
+  if (!answer || meta?.withheld) return false;
+  return (
+    items > 0 ||
+    !!(
+      meta?.evidence?.length ||
+      meta?.reads?.length ||
+      meta?.view ||
+      meta?.materialSteps?.length ||
+      meta?.sources?.length ||
+      meta?.consulted?.length
+    ) ||
+    answer.body.length > LONG_ANSWER
+  );
+}
+
+/**
+ * Whether a written answer draws what it rests on under "Underlag" (`groundsOf`), in the room it stands in: always in
+ * the card on Start, and on the conversation's page where the answer kept its reads with their inputs
+ * (`MessageMeta.evidence`), so the page gives the same account as the card. An answer from before that is drawn on the
+ * page as it always was, with its calls and its one view; the narrow pane keeps its row to the conversation's page.
+ */
+export const drawsUnderlag = (meta: MessageMeta | undefined, room: 'page' | 'pane' | 'aside' | 'card'): boolean =>
+  room === 'card' || (room === 'page' && !!meta?.evidence);
+
+/**
+ * Whether a view's own page holds anything a read's fold does not already show, so that a way there leads to something
+ * (plan step 2). A list or a table: rows left out of the fold (cut at `limit`, not named by the answer, or `omitted` by
+ * a read of Clew's own), or the list's own search and filters. A record, a detail and a document have a page of their
+ * own with their actions, or are read there in full. Key figures, a series, an activity and a text are drawn whole.
+ */
+export function pageHoldsMore(view: View, output: unknown, rows: ViewRows | undefined, limit: number): boolean {
+  if (view.kind === 'table' || view.kind === 'list') {
+    if (view.input) return true;
+    const all = viewRows(view, output) ?? [];
+    const omitted = 'rowViews' in view && view.rowViews ? (output as { omitted?: unknown } | null)?.omitted : undefined;
+    if (typeof omitted === 'number' && omitted > 0) return true;
+    const marks = rows?.show === 'named' ? rows.marks : undefined;
+    return all.length > (marks ? all.filter(row => marks.includes(rowMark(view, row))).length : limit);
+  }
+  return view.kind === 'record' || view.kind === 'detail' || view.kind === 'document';
 }
 
 /**
@@ -130,6 +203,8 @@ export type Ground =
       days?: string;
       /** The way to the whole read of the view the turn recorded stands at its end (`answerCard` `button`). */
       button: boolean;
+      /** A read that did not answer the turn and was kept with its input: the person may try it again where it stands. */
+      again?: ViewRef;
     };
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -161,8 +236,9 @@ function daysOf(input: Record<string, unknown> | undefined): string | undefined 
 }
 
 /**
- * What "Underlag" in the answer on Start draws of the reads an answer rests on (the product owner, 2026-12-18 and
- * 2026-12-21: every read an answer rests on can be opened under the answer), decided without reading anything.
+ * What "Underlag" draws of the reads an answer rests on, on Start and on the conversation's page alike
+ * (`drawsUnderlag`; the product owner, 2026-12-18 and 2026-12-21: every read an answer rests on can be opened under the
+ * answer), decided without reading anything.
  *
  * An answer that kept its reads with their inputs (`MessageMeta.evidence`) has one entry per read, the view the turn
  * recorded first and the others in the order the turn made them, each read the catalogue names (`known.titleOf`; the view the turn recorded is named by its own title where
@@ -243,6 +319,9 @@ export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known:
       taken = true;
       continue;
     }
+    // A read of Clew's own that found nothing for the assistant may hold something for the person (`modelScope`): its
+    // line then claims nothing.
+    const unsure = read.modelScope && read.rows === 0;
     const key = `read:${at}:${read.capability}`;
     const title = titleOf(read.capability)!;
     const system = known.systemOf(read.capability);
@@ -255,7 +334,7 @@ export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known:
           kind: 'fold',
           key,
           view: card.view,
-          ...(rows ? { rows } : {}),
+          ...(rows && !unsure ? { rows } : {}),
           open: card.kind === 'open',
           recorded: true,
         },
@@ -269,7 +348,7 @@ export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known:
           kind: 'fold',
           key,
           view: { capability: read.capability, input: read.input, title, source: system ?? '', declared: true },
-          ...(read.rows !== undefined ? { rows: { count: read.rows, show: 'all' as const } } : {}),
+          ...(read.rows !== undefined && !unsure ? { rows: { count: read.rows, show: 'all' as const } } : {}),
           open: false,
           recorded: false,
         },
@@ -286,11 +365,16 @@ export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known:
         read: {
           capability: read.capability,
           title,
-          ...(!read.failed && read.rows !== undefined ? { rows: read.rows } : {}),
+          ...(!read.failed && read.rows !== undefined && !unsure ? { rows: read.rows } : {}),
           failed: !!read.failed,
         },
         ...(system ? { system } : {}),
         button: ends,
+        ...(read.failed && read.input && known.declares(read.capability)
+          ? {
+              again: { capability: read.capability, input: read.input, title, source: system ?? '', declared: true },
+            }
+          : {}),
       },
       input: read.input,
     });
@@ -323,6 +407,57 @@ export function answeredRows(
     e => e.capability === read.capability && !!e.input && sameInput(e.input, read.input),
   );
   return entry && !entry.failed && !entry.modelScope ? entry.rows : undefined;
+}
+
+/**
+ * Whether the answer's own entry for this read says that a connected system answered it (`EvidenceRead`, no
+ * `modelScope`): only such a read is laid beside another (`alsoNamed`).
+ */
+export const connectedRead = (meta: MessageMeta | undefined, read: Pick<ViewRef, 'capability' | 'input'>): boolean =>
+  !!meta?.evidence?.some(
+    e => e.capability === read.capability && !!e.input && !e.failed && !e.modelScope && sameInput(e.input, read.input),
+  );
+
+/** A read under one answer as the browser has it now, for `alsoNamed`. */
+export interface NamedRead {
+  key: string;
+  capability: string;
+  title: string;
+  input: Record<string, unknown>;
+  view: View;
+  output: unknown;
+}
+/**
+ * Which people two reads under one answer both name (plan step 7), by read and by the person key its rows hold: the
+ * titles of the other reads that name the same person. Worked out in the browser, from rows the reader has already read
+ * and may see, and kept nowhere.
+ *
+ * Two reads are laid beside each other only where both are lists or tables that declare a person key (`subject`, D97
+ * item 6) and both were made with the same input, none included, so that they are about the same thing asked for; two
+ * reads of one capability with one input are the same read. The key alone is matched, never a name, and a row without
+ * one is nobody. A person who is not in the answer here says nothing: the reads may cover different units.
+ */
+export function alsoNamed(reads: readonly NamedRead[]): Map<string, Map<string, string[]>> {
+  const people = reads.flatMap(read => {
+    const { view } = read;
+    if ((view.kind !== 'table' && view.kind !== 'list') || view.subject?.entity !== 'person') return [];
+    const by = view.subject.key;
+    const keys = (viewRows(view, read.output) ?? []).map(row => row[by]);
+    return [{ read, keys: new Set(keys.filter((k): k is string => typeof k === 'string' && k !== '')) }];
+  });
+  const found = new Map<string, Map<string, string[]>>();
+  for (const { read, keys } of people) {
+    const others = people.filter(
+      o => o.read !== read && o.read.capability !== read.capability && sameInput(o.read.input, read.input),
+    );
+    const named = new Map<string, string[]>();
+    for (const key of keys) {
+      const titles = others.filter(o => o.keys.has(key)).map(o => o.read.title);
+      if (titles.length) named.set(key, [...new Set(titles)]);
+    }
+    if (named.size) found.set(read.key, named);
+  }
+  return found;
 }
 
 /** What "Ändrat sedan svaret" says over a read drawn again under its answer (`changedSince`). */

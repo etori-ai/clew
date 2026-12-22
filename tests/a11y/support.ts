@@ -22,6 +22,7 @@ import type {
   ItemEvent,
   MenuEntry,
   MessageMeta,
+  RefreshAnswerInput,
   OrganisationReporting,
   PanelViewSpec,
   Thread,
@@ -55,7 +56,7 @@ import {
 import { newsItemOutput, newsItemSpec, newsSpec, withConsults } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
-import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
+import { ENTITY_NAMES_MAX, providerAddressProblem, refreshRefusal, turnPageHash } from '@clew/contracts';
 import {
   yearPlanBetween,
   yearPlanDaysBetween,
@@ -266,6 +267,12 @@ const talkTime = (instant: string) =>
     minute: '2-digit',
   }).format(new Date(instant));
 
+/** What each of the finance connector's key figures says it is about: the cost centre and the year. */
+const BUDGET_OF = {
+  unit: 'kr',
+  period: 'Kostnadsställe KS-4410, helår 2026',
+  dataAt: '2026-11-04T00:00:00.000Z',
+};
 /**
  * What a fixture connector answers for a read a spec opens, for the suite's manager on 4 November (the connectors'
  * fixtures in `connectors/`): answered with the view the manifest declares (`manifestView`), as the registry passes it.
@@ -294,11 +301,66 @@ const READS: Record<string, unknown> = {
     ],
   },
   'finance.budget': {
-    label: 'Kostnadsställe KS-4410',
+    label: 'Kostnadsställe KS-4410, helår 2026',
     deviationPct: -1.9,
     driver: 'vikarier −710 tkr',
     budget: 37_400_000,
     forecast: 38_110_000,
+  },
+  // The same cost centre and year as three key figures in one group, as the finance connector answers them.
+  'finance.metrics': {
+    metrics: [
+      { id: 'budget', label: 'Budget', value: 37_400_000, tone: 'none', ...BUDGET_OF },
+      { id: 'forecast', label: 'Prognos', value: 38_110_000, tone: 'none', ...BUDGET_OF },
+      {
+        id: 'deviation',
+        label: 'Avvikelse',
+        value: 710_000,
+        tone: 'warn',
+        comparison: 'över budget (1,9 %), största orsak: vikarier −710 tkr',
+        ...BUDGET_OF,
+      },
+    ],
+  },
+  // The ward's shifts today as the time system answers its manager: each employee by user name, and a colleague of
+  // another unit without a key and without a ref.
+  'timesheet.today': {
+    date: '2026-11-04',
+    rows: [
+      {
+        ref: 'timesheet:shift:1001:2026-11-04',
+        person: 'anna',
+        name: 'Anna Lindqvist',
+        start: '07:00',
+        end: '16:00',
+        ward: 'Björken',
+        absent: false,
+      },
+      {
+        ref: 'timesheet:shift:1008:2026-11-04',
+        person: 'sara',
+        name: 'Sara Nyström',
+        start: '07:00',
+        end: '16:00',
+        ward: 'Björken',
+        absent: false,
+      },
+      { name: 'En kollega', start: '12:00', end: '20:00', ward: 'Björken', absent: false },
+    ],
+  },
+  // Who is away today, as the HR system answers the unit's manager.
+  'hr.absentToday': {
+    date: '2026-11-04',
+    rows: [
+      { ref: 'hr:absence:1008:2026-11-03', person: 'sara', name: 'Sara Nyström', kind: 'Sjuk', from: '2026-11-03' },
+      {
+        ref: 'hr:absence:1011:2026-11-02',
+        person: 'jonas',
+        name: 'Jonas Kask',
+        kind: 'Vård av barn',
+        from: '2026-11-02',
+      },
+    ],
   },
   'incidents.deviations': {
     rows: [
@@ -794,6 +856,10 @@ export class MockApi {
   menu: MenuEntry[] = [];
   /** Every read the person may open (D116), with the kind of its view: a table or a list opens on its own page. */
   views: ViewEntry[] = fixtureViews();
+  /** Every "Uppdatera svaret" as it was sent (D181), what the next one answers, and the message it fails with. */
+  refreshes: RefreshAnswerInput[] = [];
+  refreshed: { body: string; meta?: MessageMeta } = { body: 'Det uppdaterade svaret.' };
+  refreshFails: string | null = null;
   /** The views an administrator has put in the menu on the admin pages, by capability name. */
   menuOn: string[] = [];
   /** The chosen views an administrator moved to the row under the header (D152). */
@@ -2604,6 +2670,72 @@ export class MockApi {
     if (path.startsWith('/conversation/turns/') && !post) {
       const turn = this.written.get(decodeURIComponent(path.slice('/conversation/turns/'.length)));
       return json({ written: turn ? asWritten(turn) : null });
+    }
+    // "Uppdatera svaret" (D181): the same question asked again as a turn that only reads. Refused by the server's own rule;
+    // written with `refreshOf` on the question and the answer, the earlier answer untouched; one key is one turn.
+    if (path === '/conversation/refresh' && post) {
+      const body = request.postDataJSON() as RefreshAnswerInput;
+      this.refreshes.push(body);
+      const sse = (events: unknown[]) =>
+        route
+          .fulfill({
+            status: 200,
+            contentType: 'text/event-stream',
+            body: events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''),
+          })
+          .catch(() => undefined);
+      const kept = this.written.get(body.turn);
+      if (kept) return sse([{ type: 'done', response: asWritten(kept) }]);
+      await this.answerHeld;
+      const thread = this.threads.find(t => t.id === body.conversationId);
+      if (!thread || refreshRefusal(thread, body.answerId))
+        return sse([{ type: 'error', message: 'Svaret finns inte i samtalet och kan inte uppdateras.' }]);
+      if (this.refreshFails) return sse([{ type: 'error', message: this.refreshFails }]);
+      const at = thread.messages.findIndex(m => m.id === body.answerId);
+      const n = thread.messages.length;
+      const { access: _access, ...meta } = thread.messages[at]!.meta ?? {};
+      const next: Thread = {
+        ...thread,
+        messages: [
+          ...thread.messages,
+          {
+            id: `u${n}`,
+            role: 'user',
+            body: thread.messages[at - 1]!.body,
+            createdAt: NOW,
+            meta: { turn: body.turn, refreshOf: body.answerId },
+          },
+          {
+            id: `a${n}`,
+            role: 'assistant',
+            body: this.refreshed.body,
+            createdAt: NOW,
+            meta: { ...meta, ...this.refreshed.meta, refreshOf: body.answerId },
+          },
+        ],
+      };
+      const response: ConversationResponse = {
+        conversationId: thread.id,
+        thread: next,
+        shape: 'svar',
+        assistant: 'router',
+        answer: { body: this.refreshed.body, source: 'Personalsystemet', at: NOW },
+        clewActions: [],
+        followUps: [],
+      };
+      this.threads = this.threads.map(t => (t.id === next.id ? next : t));
+      await this.recordTurn(body.turn, response);
+      const step = { id: 'steg-1', capability: 'mock.read', title: 'Läser', source: 'Personalsystemet' };
+      const events = [
+        { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
+        { type: 'text', delta: 'Ett utkast som' },
+        { type: 'text', delta: this.refreshed.body, reset: true },
+      ];
+      if (this.breakAfterWrite) {
+        this.breakAfterWrite = false;
+        return sse(events);
+      }
+      return sse([...events, { type: 'done', response }]);
     }
     // A turn as the server streams it (D36): a read as a step, the answer in two deltas, then the finished turn. Playwright
     // answers in one piece, so the pending turn is what `answerDelay` and `holdAnswer` hold open.

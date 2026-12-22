@@ -45,10 +45,24 @@ export interface Conversation {
   messages: ThreadMessage[];
   /** The assistant of another system this conversation was handed to, if it was. */
   handover?: Handover;
+  /** With `askedBeside`, what `refreshRefusal` reads of the conversation beside its messages (D181 item 6). */
+  kind: Thread['kind'];
+  askedBeside?: Thread['askedBeside'];
+}
+/** A refresh of an answer that did not go through, where the person pressed "Uppdatera svaret" (`Turns.refresh`). */
+export interface RefreshFailed {
+  answerId: string;
+  /** The read under the answer whose "Ändrat sedan svaret" the button stands beside (`Ground` `key`). */
+  read: string;
+  message: string;
 }
 /** The assistant of another system the box is talking to: its key, its name and the system it lives in. */
 export type Handed = Pick<HandoverAssistant, 'id' | 'name' | 'source'>;
-export const conversationOf = (t: Pick<Thread, 'id' | 'title' | 'messages' | 'handover'>): Conversation => ({
+export const conversationOf = (
+  t: Pick<Thread, 'id' | 'title' | 'messages' | 'handover' | 'kind' | 'askedBeside'>,
+): Conversation => ({
+  kind: t.kind,
+  ...(t.askedBeside ? { askedBeside: t.askedBeside } : {}),
   id: t.id,
   title: t.title,
   messages: t.messages,
@@ -246,6 +260,13 @@ export interface Turns {
    */
   reset(): void;
   send(request: Send): Promise<void>;
+  /**
+   * "Uppdatera svaret" (D181): a new turn in this conversation, asked and answered under the server's rules, tied to the
+   * answer it refreshes. `read` is the read the person pressed at, where a failure is said (`refreshFailed`). Nothing
+   * but the person's press calls it.
+   */
+  refresh(answerId: string, read: string): Promise<void>;
+  refreshFailed: RefreshFailed | null;
   performActions(actions: ClewAction[]): Promise<void>;
   cancelActions(): void;
   makeCard(messageId: string): Promise<void>;
@@ -270,6 +291,17 @@ export async function writtenUnder(turn: string, request: ConversationInput) {
   if (!written) return null;
   const index = written.thread.messages.findIndex(m => m.role === 'user' && m.meta?.turn === turn);
   return (await matchesWrittenTurn(written.thread, index, request)) ? written : 'different';
+}
+
+/** What was written under a refresh's key (D181): its question carries the key and the answer it refreshed. */
+export async function refreshedUnder(turn: string, answerId: string) {
+  const written = await api.writtenTurn(turn).then(
+    r => r.written,
+    () => null,
+  );
+  return written?.thread.messages.some(m => m.role === 'user' && m.meta?.turn === turn && m.meta.refreshOf === answerId)
+    ? written
+    : null;
 }
 
 /**
@@ -312,6 +344,9 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
   const inflight = useRef<AbortController | null>(null);
   const abortReason = useRef<'stop' | 'leave'>('stop');
   const unanswered = useRef<Unanswered | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState<RefreshFailed | null>(null);
+  // A refresh whose stream broke keeps its key for the next press on the same answer: the server may still have written it.
+  const unrefreshed = useRef<{ answerId: string; turn: string } | null>(null);
   const { mutateAsync: tracked } = useMutation<void, unknown, () => Promise<void>>({ mutationFn: turn => turn() });
   const abortTurn = useCallback((reason: 'stop' | 'leave') => {
     // A suggestion waiting for the person's answer is not a turn in flight: leaving it behind just takes it away.
@@ -325,6 +360,8 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
     setPending(null);
     setOpenId(null);
     unanswered.current = null;
+    unrefreshed.current = null;
+    setRefreshFailed(null);
     setLatest(null);
     setDone(null);
     setError(null);
@@ -332,6 +369,43 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
   }, [abortTurn]);
   // Leaving the page stops the turn too: an answer must not pull the person back to a conversation they left.
   useEffect(() => () => inflight.current?.abort(), []);
+  // The written turn: its thread goes into the cache before the pending turn gives way to it, so the transcript is
+  // never without it, and the page that asked hears of it only while the person is still there.
+  const landed = useCallback(
+    async (
+      response: ConversationResponse,
+      left: () => boolean,
+      onAnswered?: (response: ConversationResponse) => void,
+    ) => {
+      onThreadChange(response.thread);
+      await applyThread(client, response.thread);
+      // What the assistant carried out alone in the turn (D176 item 8) changed the person's own data or decided a work
+      // item: the receipt under the answer reads them again, as does any other answer's that is on the page, and Min
+      // AI's Aktivitet reads what the assistant did again.
+      void client.invalidateQueries({ queryKey: keys.assistantOwn });
+      void client.invalidateQueries({ queryKey: keys.assistantActivity });
+      for (const act of response.thread.messages.at(-1)?.meta?.acts ?? [])
+        if (act.kind === 'action') void client.invalidateQueries({ queryKey: keys.thread(act.thread) });
+      if (left()) {
+        setPending(null);
+        return;
+      }
+      // The message list was on the page while the answer was written, so the log speaks it once it is done (4.1.3).
+      setOpenId(response.thread.id);
+      setLatest(response);
+      setPending(null);
+      onAnswered?.(response);
+      // A draft's or a proposal's thread for its card; the verbs about a chip may have changed.
+      if (response.draft) apply(response.draft.thread);
+      else if (response.forslag)
+        void client
+          .query({ ...threadQuery(response.forslag.threadId), staleTime: 0 })
+          .then(apply)
+          .catch(() => undefined);
+      void client.invalidateQueries({ queryKey: keys.verbsAll });
+    },
+    [apply, client, onThreadChange],
+  );
   const send = useCallback(
     async (request: Send) => {
       const { raw, text, chips, current, handed, suggested, onOffer, onStart, onAnswered, refocus } = request;
@@ -351,6 +425,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
       busyRef.current = true;
       setBusy(true);
       setError(null);
+      setRefreshFailed(null);
       setDone(null);
       setPending({
         text,
@@ -369,36 +444,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
       // Clew's assistant consulting another system's assistant without asking first (D177 item 9) is said as it starts,
       // once for each: the person's words are on their way there. The answer itself is spoken by the log, once.
       let asking: string | null = null;
-      // The written turn: its thread goes into the cache before the pending turn gives way to it, so the transcript is
-      // never without it, and the page that asked hears of it only while the person is still there.
-      const land = async (response: ConversationResponse) => {
-        onThreadChange(response.thread);
-        await applyThread(client, response.thread);
-        // What the assistant carried out alone in the turn (D176 item 8) changed the person's own data or decided a work
-        // item: the receipt under the answer reads them again, as does any other answer's that is on the page, and Min
-        // AI's Aktivitet reads what the assistant did again.
-        void client.invalidateQueries({ queryKey: keys.assistantOwn });
-        void client.invalidateQueries({ queryKey: keys.assistantActivity });
-        for (const act of response.thread.messages.at(-1)?.meta?.acts ?? [])
-          if (act.kind === 'action') void client.invalidateQueries({ queryKey: keys.thread(act.thread) });
-        if (left()) {
-          setPending(null);
-          return;
-        }
-        // The message list was on the page while the answer was written, so the log speaks it once it is done (4.1.3).
-        setOpenId(response.thread.id);
-        setLatest(response);
-        setPending(null);
-        onAnswered?.(response);
-        // A draft's or a proposal's thread for its card; the verbs about a chip may have changed.
-        if (response.draft) apply(response.draft.thread);
-        else if (response.forslag)
-          void client
-            .query({ ...threadQuery(response.forslag.threadId), staleTime: 0 })
-            .then(apply)
-            .catch(() => undefined);
-        void client.invalidateQueries({ queryKey: keys.verbsAll });
-      };
+      const land = (response: ConversationResponse) => landed(response, left, onAnswered);
       try {
         await tracked(async () => {
           try {
@@ -455,7 +501,59 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
         if (!offered && (refocus?.() ?? true)) input.current?.focus();
       }
     },
-    [announce, apply, client, onThreadChange, tracked],
+    [announce, landed, tracked],
+  );
+  const refresh = useCallback(
+    async (answerId: string, read: string) => {
+      if (!conversation || busyRef.current) return;
+      const at = conversation.messages.findIndex(m => m.id === answerId);
+      const question = conversation.messages[at - 1];
+      if (!question) return;
+      const turn = unrefreshed.current?.answerId === answerId ? unrefreshed.current.turn : turnKey();
+      unrefreshed.current = null;
+      const controller = new AbortController();
+      inflight.current = controller;
+      abortReason.current = 'stop';
+      busyRef.current = true;
+      setBusy(true);
+      setError(null);
+      setRefreshFailed(null);
+      setDone(null);
+      setPending({ text: question.body, chips: [], at: new Date().toISOString(), steps: [], answer: '' });
+      announce('Uppdaterar svaret …');
+      const left = () => controller.signal.aborted && abortReason.current === 'leave';
+      try {
+        await tracked(async () => {
+          try {
+            const response = await api.refreshStream(
+              { conversationId: conversation.id, answerId, turn },
+              event => setPending(p => p && onTurnEvent(p, event)),
+              controller.signal,
+            );
+            await landed(response, left);
+          } catch (e) {
+            const stopped = controller.signal.aborted;
+            const written = left() ? null : await refreshedUnder(turn, answerId);
+            if (written) {
+              await landed(written, left);
+              if (stopped) announce('Svaret hann uppdateras innan det stoppades. Det nya svaret står i samtalet.');
+              return;
+            }
+            // Nothing was written: the earlier answer stands as it did, and says at the read what happened.
+            setPending(null);
+            if (left()) return;
+            unrefreshed.current = { answerId, turn };
+            if (stopped) announce('Uppdateringen avbröts. Det tidigare svaret står kvar.');
+            else setRefreshFailed({ answerId, read, message: errorMessage(e, 'Svaret kunde inte uppdateras.') });
+          }
+        });
+      } finally {
+        if (inflight.current === controller) inflight.current = null;
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [announce, conversation, landed, tracked],
   );
   const performActions = useCallback(
     async (actions: ClewAction[]) => {
@@ -532,6 +630,8 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
     abortTurn,
     reset,
     send,
+    refresh,
+    refreshFailed,
     performActions,
     cancelActions,
     makeCard,

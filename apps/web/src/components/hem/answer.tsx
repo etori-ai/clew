@@ -1,24 +1,37 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Thread, ViewRef } from '@clew/contracts';
+import type { Thread, ThreadMessage, ViewRef } from '@clew/contracts';
 import {
   Button,
   Card,
   ChatMessage,
   ChatMessageList,
+  Collapsible,
   Heading,
   HStack,
+  Stack,
   StackItem,
   Text,
+  UntrustedMarkdown,
   VisuallyHidden,
   VStack,
   useAnimatedLayout,
+  type AnimatedLayout,
 } from '@clew/ui';
 import { areasQuery, threadQuery } from '../../queries';
-import { answerEyebrow, namedItems, newestExchange } from '../../start-answer';
+import { answerEyebrow, leadsToFollowUp, namedItems, newestExchange, previousExchange } from '../../start-answer';
 import { declaredPage, viewPageHref } from '../../view-address';
 import { titled, useConversation } from '../conversation/conversation-context';
-import { AfterTheTurns, AssistantTurn, ConsultedAnswers, drawsOwn } from '../conversation/conversation';
+import {
+  AfterTheTurns,
+  AssistantAnswer,
+  AssistantTurn,
+  ConsultedAnswers,
+  WITHHELD_ANSWER,
+  citationSources,
+  drawsOwn,
+  keepLines,
+} from '../conversation/conversation';
 import { AssistantMark } from '../shell/page-frame';
 
 /** The card's heading, which names the card as a region. */
@@ -62,15 +75,89 @@ export function useAnswerStands(): boolean {
 }
 
 /**
+ * The exchange right before the newest one, folded over the newest question (the product owner's plan of 2026-12-18,
+ * step 2): Astryx's Collapsible in the composition an older answer's card has in the conversation (`FoldedCard`), its
+ * line saying the question. The person alone opens it, and nothing in it is live: the answer's words with the sources
+ * they cite, and another system's assistant's words on their own surface. A draft, a prepared start, a confirmation and
+ * a read are the conversation's, which "Öppna i Min AI" opens; here they would offer again what may have been settled.
+ */
+function EarlierExchange({
+  question,
+  answer,
+  animatedLayout,
+}: {
+  question: ThreadMessage;
+  answer: ThreadMessage;
+  animatedLayout: AnimatedLayout;
+}) {
+  const [open, setOpen] = useState(false);
+  const sources = answer.meta?.sources ?? [];
+  const other = answer.meta?.handover && !answer.meta.handover.failed ? answer.meta.handover : null;
+  // What other systems' assistants answered when Clew's assistant asked them in the turn (D177 item 9).
+  const consulted = (answer.meta?.consulted ?? []).filter(c => !c.failed);
+  const others = other ? [{ ...other, body: answer.body }] : consulted;
+  return (
+    <Card padding={3}>
+      <Collapsible
+        isOpen={open}
+        onOpenChange={setOpen}
+        chevronPosition="start"
+        animatedLayout={animatedLayout}
+        trigger={
+          <>
+            <Text weight="semibold">{titled(question.body)}</Text>
+            <Text type="supporting">{' · Förra frågan'}</Text>
+          </>
+        }
+      >
+        {open && (
+          <VStack gap={3}>
+            {answer.meta?.withheld === 'about' ? (
+              <Text as="p" type="supporting">
+                {WITHHELD_ANSWER}
+              </Text>
+            ) : (
+              <>
+                {others.map((o, i) => (
+                  <VStack key={i} gap={2}>
+                    <Text type="supporting">{`Svar från ${o.name} i ${o.source}`}</Text>
+                    <AssistantAnswer handover={{ ...o, link: undefined }}>
+                      <UntrustedMarkdown headingLevelStart={2}>{keepLines(o.body)}</UntrustedMarkdown>
+                    </AssistantAnswer>
+                  </VStack>
+                ))}
+                {!other && answer.body.trim() && (
+                  <UntrustedMarkdown
+                    headingLevelStart={2}
+                    {...(sources.length ? { sources: citationSources(sources), citationStyle: 'number' as const } : {})}
+                  >
+                    {answer.body}
+                  </UntrustedMarkdown>
+                )}
+              </>
+            )}
+          </VStack>
+        )}
+      </Collapsible>
+    </Card>
+  );
+}
+
+/**
  * The answer on Hem (D138 items 2 and 9, board Start variant b, and the direction the product owner approved on
  * 2026-12-18, review `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`, board Svar variant a):
  * while it stands, one card takes the place of Hem's line under the greeting, with the board below it, and the line is
  * at the card's foot (`foot`), where it asks the follow-up. A question asked on the line is answered here and nothing
  * navigates (`AskFrom.inPlace`). The card shows the conversation's newest exchange: "Svar" in the line over the
  * question, the question as its heading, the answer, the work items the answer names as the rows "Behöver dig" has
- * (`row`, the board's own), "Öppna i Min AI" and "Stäng", and at its foot the line and "Ny fråga". The earlier
- * exchanges are in the conversation, which "Öppna i Min AI" opens on its page whole and which is found in Min AI as
- * any other.
+ * (`row`, the board's own), "Öppna i Min AI" and "Stäng", and at its foot the line and "Ny fråga". After a follow-up
+ * the exchange right before stands folded over the question (`EarlierExchange`); every earlier one is in the
+ * conversation, which "Öppna i Min AI" opens on its page whole and which is found in Min AI as any other.
+ *
+ * A long answer pushes the line below the window's edge. Astryx docks a composer against the window alone (`ChatLayout`,
+ * the `ai-chat` template), and the page frame's foot sticks there too, over the board under the card, so the line stays
+ * where it is and "Till följdfrågan" beside the card's other buttons moves the focus to that same field, where the
+ * answer holds what makes a card long (`leadsToFollowUp`; plan step 6).
  *
  * The answer is drawn with the transcript's own parts in the room of the card (`AssistantTurn`, `AfterTheTurns`, room
  * `card`), so it reads as it does in a conversation: while it is on its way the reads as calls with their status and
@@ -96,6 +183,8 @@ export function HemAnswer({
   threads,
   row,
   foot,
+  onFollowUp,
+  stacked,
 }: {
   /** Hem's work items, so a row the answer names is the row already read. */
   threads: readonly Thread[];
@@ -103,6 +192,13 @@ export function HemAnswer({
   row: (thread: Thread) => ReactNode;
   /** Under the answer, inside the card: Hem's line, where the follow-up is asked. */
   foot?: ReactNode;
+  /**
+   * Gives the line at the card's foot the focus: the page owns the field. "Uppdatera svaret" does it too, since its button
+   * leaves with the answer while the new one is on its way.
+   */
+  onFollowUp: () => void;
+  /** On a phone: the card's buttons stand on a line of their own under its heading. */
+  stacked: boolean;
 }) {
   const { talk, exchange, question } = useStanding();
   const { conversation, pending, latest, busy } = talk;
@@ -118,6 +214,7 @@ export function HemAnswer({
       ? latest.forslag?.threadId
       : undefined;
   const items = answer ? namedItems(answer.meta, proposals) : [];
+  const earlier = conversation ? previousExchange(conversation.messages, !!pending) : null;
   const whole = conversation ? `/conversations/${conversation.id}` : undefined;
   // A view the answer names leads to its own page, with Hem as the way back, as Hem's own views do (D126 rule 1).
   const viewHref = (v: ViewRef) => declaredPage(views, v.capability, v.input) ?? viewPageHref(v, HEM);
@@ -134,7 +231,24 @@ export function HemAnswer({
   return (
     <Card padding={3}>
       <VStack gap={3} paddingBlockStart={3} paddingBlockEnd={3} as="section" aria-labelledby={TITLE_ID} ref={area}>
-        <HStack justify="between" vAlign="center" gap={3} wrap="wrap" paddingInline={3}>
+        {earlier && (
+          <VStack paddingInline={3}>
+            <EarlierExchange
+              key={earlier.question.id}
+              question={earlier.question}
+              answer={earlier.answer}
+              animatedLayout={animatedLayout}
+            />
+          </VStack>
+        )}
+        <Stack
+          {...(stacked
+            ? { direction: 'vertical' as const }
+            : { direction: 'horizontal' as const, justify: 'between' as const, vAlign: 'center' as const })}
+          gap={3}
+          wrap={stacked ? 'nowrap' : 'wrap'}
+          paddingInline={3}
+        >
           <HStack gap={3} vAlign="center">
             {/* Its natural size, so a question that wraps at 320 px never squeezes the round mark (1.4.10). */}
             <StackItem>
@@ -151,9 +265,12 @@ export function HemAnswer({
           </HStack>
           <HStack gap={2} vAlign="center" wrap="wrap">
             {!pending && whole && <Button size="sm" variant="secondary" label="Öppna i Min AI" href={whole} />}
+            {leadsToFollowUp(answer, items.length) && (
+              <Button size="sm" variant="ghost" label="Till följdfrågan" onClick={onFollowUp} />
+            )}
             <Button size="sm" variant="ghost" label="Stäng" onClick={close} />
           </HStack>
-        </HStack>
+        </Stack>
         {/* One message in the log, the same element from the question's sending to its written answer, so the answer
             on its way becomes the written one in place and the log speaks it once (D36). Another system's assistant
             that Clew's assistant consulted answers above it as its own message, as in the transcript (D177 item 9). */}
@@ -187,6 +304,7 @@ export function HemAnswer({
                   }
                   wholeHref={whole}
                   viewHref={viewHref}
+                  onRefresh={onFollowUp}
                   animatedLayout={animatedLayout}
                 />
               </VStack>

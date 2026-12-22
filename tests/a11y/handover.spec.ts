@@ -50,14 +50,16 @@ test.describe('another system’s assistant beside the conversation', () => {
   test.use({ viewport: desktop });
   test('with no such assistant nothing offers one: no row on Ny fråga, no menu in the header, and the box is Clew’s with its model menu', async ({
     page,
-    api: _,
+    api,
   }) => {
+    api.modelChoices = 2;
     await open(page, '/conversations/new');
     await expect(composer(page)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Till: / })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Fråga någon annan' })).toHaveCount(0);
+    // With two models to choose from, the menu is Clew's box's (one alone offers no choice).
     await page.getByRole('button', { name: 'Modell: Kapabel' }).click();
-    await expect(page.getByRole('group', { name: 'Modell' }).getByRole('menuitemradio')).toHaveCount(1);
+    await expect(page.getByRole('group', { name: 'Modell' }).getByRole('menuitemradio')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await composer(page).fill('Vad har jag i kalendern i morgon?');
     await composer(page).press('Enter');

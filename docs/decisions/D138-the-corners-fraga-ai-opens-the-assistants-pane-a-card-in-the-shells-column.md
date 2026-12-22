@@ -107,6 +107,35 @@ assistants. The aim is that they meet the new parts through what they already kn
    since it does not prove that the rows are the same; neither does a read that failed, a view without rows, or an
    answer written before its reads were kept. The line stands inside the read, so the fold the person opened does
    not move. Nothing refreshes the answer: "Uppdatera svaret" waits for a decision of its own.
+   **Amended 2026-12-22 (the rest of the plan's step 2, and its step 6): the conversation's page gives the same account
+   as the card, and the follow-up is within reach.** An answer that kept its reads with their inputs draws "Underlag"
+   on the conversation's page too, by the same mapping, in the place of its line of calls, its source line and its one
+   card with "Visa allt"; there it is a named group and no landmark, since a conversation holds many. An answer written
+   before that is drawn on the page as it was, and the pane keeps its row "Visa i samtalet". A read's fold offers a way
+   out only where the page it leads to holds more: rows left out, or a search or a choice above them ("Öppna hela
+   listan"), or a record, a detail or a document ("Öppna vyn"). A row whose view names a person by key says the name
+   Clew's directory gives the reader, on every page that draws a view; without one the source's own words stand, and
+   where those are only its key, "Medarbetare". The page's trail passes Min AI. The menu of models is drawn only where
+   there is more than one, in every box that has it, which takes back D36 item 7; each answer still names the model
+   that wrote it. On Start, after a follow-up, the exchange right before stands
+   folded over the newest question; the person alone opens it, and it holds the answer's words with their citations and
+   nothing that can be sent, started or confirmed. "Till följdfrågan" stands beside the card's other buttons where the
+   answer holds what makes a card long, and gives the focus to the field at the card's foot. The field is not docked:
+   Astryx docks a composer against the window (`ChatLayout`), as the page frame's foot does, and either would cover the
+   board under the card.
+   The same day "Uppdatera svaret" (D181) took its place beside "Ändrat sedan svaret", on Start and on the conversation's
+   page, where the answer can be refreshed and nowhere else. The new exchange comes as any answer does there: on Start
+   as the newest, the one before folded over it. A refresh that fails says so where it was pressed.
+   Two reads under one answer that the person has both unfolded say on a row which other read names the same person,
+   "Finns även i ”Frånvarande i dag”": only two lists of connected systems whose views name a person by key, asked with
+   the same input, and matched on that key alone. It is worked out in the browser, reads nothing, is kept nowhere and
+   reaches no model. A row that says nothing claims nothing, since the two may cover different units, and no count or
+   judgement is drawn from it. A view has no way to declare which day its rows are for, so the day is not compared.
+   A read's line tells its three states apart while folded: its count, "Inga …" in the view's own word ("Inga rader"
+   before it is read) where it holds nothing, or the badge "Kunde inte läsas". Of a read of Clew's own that the assistant
+   found empty, the line says no count, since the person's may hold something. A read that did not answer is read again
+   as the person by "Läs igen", without a turn: in a fold the browser could not read, and on the row of a read the turn
+   could not make, where its input was kept. No line sums the reads up. Key figures are one group and count no rows.
 10. **A conversation is found under Samtal in the row of pages.** The shell lists no latest conversations. The pane
     continues the person's latest conversation about its subject by itself.
 11. **A phone has no pane**: the corner's button leads to the conversation's page with the subject beside it.

@@ -54,7 +54,7 @@ import {
   proportional,
   useAnnounce,
 } from '@clew/ui';
-import { counted, dayText, fieldValue, statusWord, type DayLength } from './panel-labels';
+import { counted, countedOrNone, dayText, fieldValue, statusWord, type DayLength } from './panel-labels';
 import { entriesOf } from './long-text';
 import { DOT } from '../../dot';
 import { groupFields, rowGroups, wholeRow, type FieldGroup } from '../../view-fields';
@@ -65,6 +65,7 @@ import { useColumnQuery } from '../shell/page-frame-context';
 import { DocumentReader } from './document-reader';
 import { useLocation } from 'react-router';
 import { entityHref, recordSubject } from '../../person-address';
+import { personLabel, useSubjectNames } from '../../subject-names';
 import { withCard } from '../../panel-address';
 import { ASSISTANT_PARAM } from '../../conversation-about';
 import { isWebAddress } from '../../web-address';
@@ -155,6 +156,11 @@ export interface DeclaredViewProps {
    * the fold is the card.
    */
   headless?: boolean;
+  /**
+   * In which other reads under the same answer a person is named, by the person key a row holds (`alsoNamed`): said on
+   * the row, a fact about the two reads and nothing about who is not marked.
+   */
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
   /**
    * One thing on its own page (D126 rule 1, the `work-item-detail` template): the page draws the way back and the title,
    * and the view only a part of the read. `facts` is a record's or a detail's facts (the end panel); `body` is what is
@@ -362,6 +368,16 @@ export function viewCount(view: PanelViewSpec, output: unknown): string | null {
   if (view.kind !== 'table' && view.kind !== 'list') return null;
   const all = viewRows(view, output) ?? [];
   return counted(all.length + (view.rowViews ? omittedIn(output) : 0), view.noun);
+}
+/**
+ * What the line of a read's fold under "Underlag" says the read holds now: its count in the view's own word, and "Inga
+ * frånvarande" where it answered and holds nothing. Null for any other kind of view, and for an empty list that some
+ * system did not answer to: that it is empty is then not known, and the list itself names the system.
+ */
+export function heldNow(view: PanelViewSpec, output: unknown): string | null {
+  if (view.kind !== 'table' && view.kind !== 'list') return null;
+  const held = (viewRows(view, output) ?? []).length + (view.rowViews ? omittedIn(output) : 0);
+  return !held && view.rowViews && unansweredIn(output).length ? null : countedOrNone(held, view.noun);
 }
 /** A number as something a phone can dial: digits and a leading plus. Too short to be a number is drawn as text. */
 const dial = (value: string) => {
@@ -660,6 +676,7 @@ function Rows({
   isOpen,
   labelledBy,
   carded = false,
+  alsoIn,
 }: {
   view: RowsView;
   rows: Row[];
@@ -670,6 +687,8 @@ function Rows({
   labelledBy?: string | undefined;
   /** On a page of its own the list sits in a card, as Hem's lists and every register's table do (D126). */
   carded?: boolean;
+  /** In which other reads a person is named, by the person key a row holds (`alsoNamed`). */
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
 }) {
   const talk = useConversation();
   const titleField = view.fields.find(f => f.key === view.title)!;
@@ -715,7 +734,18 @@ function Rows({
    * own thing (an invoice, a contact card), which opens the row's own read, as it always has.
    */
   const named = !!view.subject;
-  const label = (row: Row) => (empty(row[view.title]) ? '–' : String(row[view.title]));
+  // A row that names a person shows the name as the reader may see it, read from Clew's directory as the person by the
+  // key the row holds (D97 item 6, D122), so a source that knows its people by a key of its own never shows the key.
+  const people = view.subject?.entity === 'person' ? view.subject.key : undefined;
+  const personOf = (row: Row) => (people ? recordSubject(view, row[people]) : undefined);
+  const { nameOf } = useSubjectNames(rows.flatMap(row => personOf(row) ?? []));
+  const label = (row: Row) => {
+    const person = personOf(row);
+    const name = person ? nameOf(person) : null;
+    if (empty(row[view.title])) return name ?? '–';
+    const words = String(row[view.title]);
+    return people ? personLabel(words, row[people], name) : words;
+  };
   /**
    * A row that is one of the person's own work items (its `ref` is the item's, `thread:<id>`, as Att göra's read gives
    * it): the name leads to the item, beside a conversation or on its own page with this one as the way back.
@@ -727,6 +757,13 @@ function Rows({
     const q = new URLSearchParams(search);
     q.delete(ASSISTANT_PARAM);
     return withCard(pathname, q, ref.slice('thread:'.length));
+  };
+  /** "Finns även i ”Frånvarande i dag”": the other reads under the same answer that name the row's person. */
+  const also = (row: Row) => {
+    const at = people && typeof row[people] === 'string' ? alsoIn?.get(row[people] as string) : undefined;
+    return at?.length ? (
+      <Text type="supporting">{`Finns även i ${at.map(title => `”${title}”`).join(' och ')}`}</Text>
+    ) : null;
   };
   const name = (row: Row) => {
     const href = named ? entityOf(row) : (opens(row) ?? itemOf(row));
@@ -800,10 +837,19 @@ function Rows({
         header: heading(titleField.label),
         width: share(headed(titleField.label, 130)),
         renderCell: (r: TableRow) => {
-          const cell = titleGroup ? (
+          const words = titleGroup ? (
             <Cell group={titleGroup} row={r.row} lead={name(r.row)} stacked={carded} />
           ) : (
             name(r.row)
+          );
+          const elsewhere = also(r.row);
+          const cell = elsewhere ? (
+            <VStack>
+              {words}
+              {elsewhere}
+            </VStack>
+          ) : (
+            words
           );
           // Astryx's Table has no state for the row open in an inspector (D112, Astryx gaps): the row says so with
           // `aria-current` and its name with a dot that says it in words.
@@ -950,6 +996,7 @@ function Rows({
                 ) : (
                   words.length > 0 && <Text type="supporting">{words.join(DOT)}</Text>
                 )}
+                {also(row)}
                 {links.length > 0 && (
                   <HStack gap={3} wrap="wrap">
                     {links.map(f => (
@@ -991,6 +1038,7 @@ export function DeclaredView({
   figuresApart = false,
   heading,
   headless = false,
+  alsoIn,
 }: DeclaredViewProps) {
   const sectionId = useId();
   // Where a key figure that names a read leads (D157): that read's page, opened from here. Only a read of the same
@@ -1287,6 +1335,7 @@ export function DeclaredView({
           isOpen={isOpen}
           labelledBy={section ? sectionId : undefined}
           carded={framed}
+          alsoIn={alsoIn}
         />
       )}
       {only && rows.length > 0 && rows.length < new Set(only).size && (

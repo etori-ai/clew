@@ -1,15 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import type { ThreadMessage, View } from '@clew/contracts';
+import { rowsSummary } from '../src/answer-card';
+import { rowMark, type ThreadMessage, type View } from '@clew/contracts';
 import {
   answerEyebrow,
   answeredRows,
+  alsoNamed,
   changedSince,
+  connectedRead,
+  drawsUnderlag,
   groundsOf,
+  leadsToFollowUp,
   namedItems,
   newestExchange,
   otherReads,
+  pageHoldsMore,
+  previousExchange,
   sameInput,
   type Ground,
+  type NamedRead,
   type ReadsKnown,
 } from '../src/start-answer';
 
@@ -280,7 +288,7 @@ describe('Underlag: every read an answer rests on, opened again where it can be 
     expect(lines(groundsOf(kept, true, known))).toEqual(['row Dagens möten', 'row Dagens möten button']);
   });
 
-  test('a read that failed stays a row that says so, with no count, even with its input and a declared view', () => {
+  test('a read that failed stays a row that says so, with no count, and can be tried again where its input was kept', () => {
     const meta = {
       evidence: [{ capability: 'hr.absentToday', input: {}, failed: true as const }, whoIsOn],
     };
@@ -291,6 +299,13 @@ describe('Underlag: every read an answer rests on, opened again where it can be 
       read: { capability: 'hr.absentToday', title: 'Frånvarande i dag', failed: true },
       system: 'Personalsystemet',
       button: false,
+      again: {
+        capability: 'hr.absentToday',
+        input: {},
+        title: 'Frånvarande i dag',
+        source: 'Personalsystemet',
+        declared: true,
+      },
     });
     expect(lines(grounds)).toEqual(['row Frånvarande i dag failed', 'fold Vem är på plats i dag?']);
   });
@@ -545,5 +560,158 @@ describe('the work items an answer names', () => {
   test('an answer that names none draws no rows', () => {
     expect(namedItems(undefined)).toEqual([]);
     expect(namedItems({ cards: [] }, null)).toEqual([]);
+  });
+});
+
+describe('the exchange folded over the newest question', () => {
+  const [q1, a1, q2, a2, q3] = [
+    asked('q1', 'Första'),
+    answered('a1', 'Ett'),
+    asked('q2', 'Andra'),
+    answered('a2', 'Två'),
+    asked('q3', 'Tredje'),
+  ];
+  test('is the one right before the newest, and while a follow-up is on its way the newest itself', () => {
+    expect(previousExchange([q1, a1, q2, a2], false)).toEqual({ question: q1, answer: a1 });
+    expect(previousExchange([q1, a1, q2, a2], true)).toEqual({ question: q2, answer: a2 });
+    expect(previousExchange([q1, a1, q2, a2, q3], false)).toEqual({ question: q2, answer: a2 });
+  });
+  test('a first question has none, nor has one after a question that got no answer', () => {
+    expect(previousExchange([], true)).toBeNull();
+    expect(previousExchange([q1, a1], false)).toBeNull();
+    expect(previousExchange([q1, a1, q2, q3], false)).toBeNull();
+  });
+  test('what was said in another assistant’s panel is not it', () => {
+    const side = [
+      asked('s1', 'I sidofältet', { handed: { ...eneo, side: true } }),
+      answered('s2', 'Från Eneo', { handover: { ...eneo, side: true } }),
+    ];
+    expect(previousExchange([q1, a1, ...side, q2, a2], false)).toEqual({ question: q1, answer: a1 });
+  });
+});
+
+describe('which rooms draw Underlag, and what stands with it', () => {
+  const evidence = [{ capability: 'clew.threads', input: {}, rows: 1 }];
+  test('the card always; the page where the answer kept its reads with their inputs; the panes never', () => {
+    expect(drawsUnderlag(undefined, 'card')).toBe(true);
+    expect(drawsUnderlag({ evidence }, 'page')).toBe(true);
+    expect(drawsUnderlag({ reads: [{ capability: 'clew.threads' }] }, 'page')).toBe(false);
+    expect(drawsUnderlag({ evidence }, 'pane')).toBe(false);
+    expect(drawsUnderlag({ evidence }, 'aside')).toBe(false);
+  });
+  test('the way to the follow-up is offered by what the answer holds', () => {
+    expect(leadsToFollowUp(null)).toBe(false);
+    expect(leadsToFollowUp(answered('a', 'Kort'))).toBe(false);
+    expect(leadsToFollowUp(answered('a', 'Kort', { evidence }))).toBe(true);
+    expect(leadsToFollowUp(answered('a', 'Kort'), 1)).toBe(true);
+    expect(leadsToFollowUp(answered('a', 'Lång '.repeat(300)))).toBe(true);
+  });
+  test('a list’s page holds more where rows are left out or it can be searched; a whole short list’s does not', () => {
+    const list = {
+      kind: 'table',
+      capability: 'hr.x',
+      connector: 'hr',
+      source: 'Personalsystemet',
+      title: 'name',
+      ref: 'ref',
+      fields: [{ key: 'name', label: 'Namn' }],
+    } as unknown as View;
+    const rows = (n: number) => ({ rows: Array.from({ length: n }, (_, i) => ({ ref: `r${i}`, name: `N${i}` })) });
+    expect(pageHoldsMore(list, rows(5), undefined, 5)).toBe(false);
+    expect(pageHoldsMore(list, rows(6), undefined, 5)).toBe(true);
+    expect(
+      pageHoldsMore({ ...list, input: { query: { key: 'q', label: 'Sök' } } } as View, rows(1), undefined, 5),
+    ).toBe(true);
+    const of = (n: number) => ({ count: n, show: 'named' as const, marks: rows(1).rows.map(r => rowMark(list, r)) });
+    expect(pageHoldsMore(list, rows(1), of(1), 5)).toBe(false);
+    expect(pageHoldsMore(list, rows(2), of(2), 5)).toBe(true);
+  });
+  test('a record has a page of its own; key figures are drawn whole', () => {
+    expect(pageHoldsMore({ kind: 'record' } as View, {}, undefined, 5)).toBe(true);
+    expect(pageHoldsMore({ kind: 'metrics' } as View, {}, undefined, 5)).toBe(false);
+  });
+});
+
+describe('the people two reads under one answer both name', () => {
+  const read = (key: string, rows: Record<string, unknown>[], over: Partial<NamedRead> = {}): NamedRead => ({
+    key,
+    capability: `system.${key}`,
+    title: `Lista ${key}`,
+    input: {},
+    view: {
+      kind: 'table',
+      title: 'name',
+      subject: { entity: 'person', key: 'who' },
+      fields: [{ key: 'name', label: 'Namn' }],
+    } as unknown as View,
+    output: { rows },
+    ...over,
+  });
+  const said = (reads: NamedRead[]) =>
+    Object.fromEntries([...alsoNamed(reads)].map(([key, people]) => [key, Object.fromEntries(people)]));
+
+  test('equal keys are said on both sides, by the other read’s title, whatever the names', () => {
+    expect(said([read('a', [{ who: 'sara', name: 'S. N.' }, { who: 'anna' }]), read('b', [{ who: 'sara' }])])).toEqual({
+      a: { sara: ['Lista b'] },
+      b: { sara: ['Lista a'] },
+    });
+  });
+  test('the same name under different keys, and a row without a key, are nobody', () => {
+    const [a, b] = [
+      { who: 'maria.k', name: 'Maria' },
+      { who: 'maria.l', name: 'Maria' },
+    ];
+    expect(said([read('a', [a, { name: 'En kollega' }]), read('b', [b, { name: 'En kollega' }])])).toEqual({});
+    expect(said([read('a', [{ who: '' }]), read('b', [{ who: '' }])])).toEqual({});
+  });
+  test('reads made with different inputs are not laid beside each other; the same input in another order is', () => {
+    const rows = [{ who: 'sara' }];
+    const on = (key: string, input: Record<string, unknown>) => read(key, rows, { input });
+    expect(said([on('a', { date: '2026-11-03' }), on('b', { date: '2026-11-04' })])).toEqual({});
+    expect(said([on('a', {}), on('b', { date: '2026-11-04' })])).toEqual({});
+    expect(Object.keys(said([on('a', { date: 'x', unit: 'u' }), on('b', { unit: 'u', date: 'x' })]))).toHaveLength(2);
+  });
+  test('three reads: a row names every other read its person is in', () => {
+    const both = read('a', [{ who: 'sara' }, { who: 'omar' }]);
+    expect(said([both, read('b', [{ who: 'sara' }]), read('c', [{ who: 'sara' }, { who: 'omar' }])])).toEqual({
+      a: { sara: ['Lista b', 'Lista c'], omar: ['Lista c'] },
+      b: { sara: ['Lista a', 'Lista c'] },
+      c: { sara: ['Lista a', 'Lista b'], omar: ['Lista a'] },
+    });
+  });
+  test('a view that names no person, one that names a unit, and the same read twice are left out', () => {
+    const rows = [{ who: 'x' }];
+    const plain = { kind: 'table', title: 'name', fields: [] } as unknown as View;
+    const unit = { ...plain, subject: { entity: 'unit', key: 'who' } } as unknown as View;
+    expect(said([read('a', rows), read('b', rows, { view: plain }), read('c', rows, { view: unit })])).toEqual({});
+    expect(said([read('a', rows), read('b', rows, { capability: 'system.a' })])).toEqual({});
+  });
+  test('only a read a connected system answered is laid beside another', () => {
+    const view = { capability: 'hr.x', input: {} };
+    expect(connectedRead({ evidence: [{ capability: 'hr.x', input: {}, rows: 1 }] }, view)).toBe(true);
+    expect(connectedRead({ evidence: [{ capability: 'hr.x', input: {}, modelScope: true }] }, view)).toBe(false);
+    expect(connectedRead({ evidence: [{ capability: 'hr.x', input: {}, failed: true }] }, view)).toBe(false);
+    expect(connectedRead(undefined, view)).toBe(false);
+  });
+});
+
+describe('a read that found nothing, and one that did not answer', () => {
+  const known: ReadsKnown = { titleOf: () => 'Lista', declares: () => true, systemOf: () => 'Systemet' };
+  test('an empty read says so in words, and one that only the assistant found empty claims nothing', () => {
+    expect(rowsSummary({ count: 0, show: 'all' })).toBe('Inga rader');
+    expect(rowsSummary({ count: 1, show: 'all' })).toBe('1 rad');
+    const at = (over: object) =>
+      groundsOf({ evidence: [{ capability: 'a.b', input: {}, rows: 0, ...over }] }, true, known)[0];
+    expect(at({})).toMatchObject({ kind: 'fold', rows: { count: 0 } });
+    expect(at({ modelScope: true })).not.toHaveProperty('rows');
+  });
+  test('one that failed can be tried again only where its input was kept', () => {
+    const at = (over: object) =>
+      groundsOf({ evidence: [{ capability: 'a.b', failed: true, ...over }] }, true, known)[0];
+    expect(at({ input: { unit: 'u' } })).toMatchObject({
+      kind: 'row',
+      again: { capability: 'a.b', input: { unit: 'u' } },
+    });
+    expect(at({})).not.toHaveProperty('again');
   });
 });

@@ -90,3 +90,5 @@ block at least half the column high with the box at its lower edge, what changes
 block, and the day line is the `Layout`'s footer. The box still never moves under the cursor.
 
 **Amended 2026-11-05 by D48.** The model menu is drawn in the box on the landing and in a conversation, not in the footer box on the other pages.
+
+**Amended 2026-12-22 by D138 item 9.** Item 7 no longer holds: the model menu is drawn only where there is more than one model to choose from. With one, the active choice stands and nothing is offered; the answer still names the model that wrote it.

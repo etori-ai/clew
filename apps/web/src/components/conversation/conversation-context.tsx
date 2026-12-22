@@ -35,6 +35,7 @@ import {
   writtenUnder,
   type Unanswered,
   useTurns,
+  type RefreshFailed,
   type ClewAction,
   type Conversation,
   type Done,
@@ -127,6 +128,9 @@ export interface ConversationState {
    * stopped (a proposal already made into an item, WD-L3): then the written turn is drawn and nothing goes back.
    */
   stop(): void;
+  /** "Uppdatera svaret" (D181, `Turns.refresh`), and the refresh that did not go through, said where it was pressed. */
+  refreshAnswer(answerId: string, read: string): Promise<void>;
+  refreshFailed: RefreshFailed | null;
   performActions(actions: ClewAction[]): Promise<void>;
   cancelActions(): void;
   /** "Lägg under Behöver dig" under a cited answer (D26): the sources become a card under Behöver dig; nothing is executed. */
@@ -216,6 +220,8 @@ export const INERT_CONVERSATION: ConversationState = {
   submit: never,
   ask: noop,
   stop: noop,
+  refreshAnswer: never,
+  refreshFailed: null,
   performActions: never,
   cancelActions: noop,
   makeCard: never,
@@ -342,6 +348,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     input,
     abortTurn,
     send,
+    refresh: refreshAnswer,
+    refreshFailed,
     performActions,
     cancelActions,
     makeCard,
@@ -826,6 +834,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       submit,
       ask,
       stop,
+      refreshAnswer,
+      refreshFailed,
       performActions,
       cancelActions,
       makeCard,
@@ -869,6 +879,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       submit,
       ask,
       stop,
+      refreshAnswer,
+      refreshFailed,
       performActions,
       cancelActions,
       makeCard,

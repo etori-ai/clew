@@ -94,6 +94,7 @@ import type {
   ConnectorSummary,
   ConversationEvent,
   ConversationInput,
+  RefreshAnswerInput,
   ConversationResponse,
   ExecutionSummary,
   ItemEvents,
@@ -247,12 +248,25 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
  * the response body. Each step and text delta goes to `onEvent`; the finished turn resolves, the server's Swedish error
  * rejects as an ApiError, and `signal` is Stoppa (the fetch aborts, the server stops the turn and writes nothing).
  */
-async function converseStream(
-  input: ConversationInput,
+const converseStream = (input: ConversationInput, onEvent: (event: TurnEvent) => void, signal?: AbortSignal) =>
+  turnStream('/api/conversation/stream', input, onEvent, signal);
+/** "Uppdatera svaret" (D181), answered as a question's turn is, except that it never ends as an offer. */
+async function refreshStream(
+  input: RefreshAnswerInput,
+  onEvent: (event: TurnEvent) => void,
+  signal?: AbortSignal,
+): Promise<ConversationResponse> {
+  const response = await turnStream('/api/conversation/refresh', input, onEvent, signal);
+  if ('offer' in response) throw new ApiError(502, 'Tjänsten svarade oväntat.');
+  return response;
+}
+async function turnStream(
+  path: string,
+  input: ConversationInput | RefreshAnswerInput,
   onEvent: (event: TurnEvent) => void,
   signal?: AbortSignal,
 ): Promise<ConversationResponse | { offer: HandoverAssistant; held?: 'person' | 'card' }> {
-  const response = await sessionFetch('/api/conversation/stream', {
+  const response = await sessionFetch(path, {
     method: 'POST',
     body: JSON.stringify(input),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
@@ -858,6 +872,7 @@ export const api = {
   itemEvents: (id: string) => call<ItemEvents>(`/api/threads/${id}/events`),
   converse: (input: ConversationInput) => post<ConversationResponse>('/api/conversation', input),
   converseStream,
+  refreshStream,
   /**
    * The conversation's page shows a conversation asked beside a page (D141 rule 6): it is marked opened once, and from
    * then on it is among Ny fråga's latest. Answers the conversation as it stands; another person's is a 404.

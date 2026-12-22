@@ -1,5 +1,5 @@
 import type { Area, MessageMeta, ViewRef } from '@clew/contracts';
-import { counted } from './components/views/panel-labels';
+import { counted, countedOrNone } from './components/views/panel-labels';
 
 /**
  * The card under an answer in the transcript (D38), as the turn recorded it, decided without reading anything: the
@@ -16,10 +16,12 @@ export type AnswerCard =
   | { kind: 'folded'; view: ViewRef; rows?: ViewRows; summary: string }
   | { kind: 'button'; view: ViewRef };
 
-/** How many rows a folded card holds, as the turn counted them: "4 rader", or "1 av 4 rader" for the rows named. */
+/** How many rows a folded card holds, as the turn counted them: "4 rader", or "1 av 4 rader" for the rows named, "Inga rader" for none. */
 export function rowsSummary(rows: ViewRows | undefined): string | undefined {
   if (!rows) return undefined;
-  return rows.show === 'named' && rows.marks ? `${rows.marks.length} av ${counted(rows.count)}` : counted(rows.count);
+  return rows.show === 'named' && rows.marks
+    ? `${rows.marks.length} av ${counted(rows.count)}`
+    : countedOrNone(rows.count);
 }
 
 /** The card one answer draws: open when it is the latest answer, folded when an older one, else its button; none without a view. */

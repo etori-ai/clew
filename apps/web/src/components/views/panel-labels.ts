@@ -249,6 +249,9 @@ export function fieldValue(value: unknown): string {
 export function counted(n: number, noun: ViewNoun = { one: 'rad', other: 'rader' }): string {
   return `${n.toLocaleString('sv-SE')} ${n === 1 ? noun.one : noun.other}`;
 }
+/** The same where nothing is there: "Inga fakturor", "Inga rader", so an empty read is said in words and not as "0 rader". */
+export const countedOrNone = (n: number, noun: ViewNoun = { one: 'rad', other: 'rader' }): string =>
+  n === 0 ? `Inga ${noun.other}` : counted(n, noun);
 /**
  * A status field's one word (D71, artboard 4): a bare yes or no takes the field's label as its word ("Kvitterad",
  * "Inte kvitterad"), so two fields never read "Ja · Ja"; any other value is the source's word in Swedish. A code Clew

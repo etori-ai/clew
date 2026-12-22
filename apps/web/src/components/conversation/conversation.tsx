@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { answersWithRows, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { answersWithRows, refreshRefusal, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
@@ -55,15 +55,26 @@ import {
   type AnimatedLayout,
   type ChatToolCallItem,
   useMediaQuery,
+  useAnnounce,
 } from '@clew/ui';
 import { mobileQuery } from '../../media';
 import { dayLabel, displayDate, timeRange, weekNumber } from '@clew/calendar/dates';
 import { areasQuery, calendarWeekQuery, entityDetailQuery, threadQuery, viewQuery } from '../../queries';
-import { DeclaredView, viewCount } from '../views/view';
+import { DeclaredView, heldNow } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
 import { consulting, type ConsultOnWay } from './turns';
-import { counted, reviewLabel, staleLabel } from '../views/panel-labels';
-import { answeredRows, changedSince, groundsOf, type Changed, type OtherRead } from '../../start-answer';
+import { countedOrNone, reviewLabel, staleLabel } from '../views/panel-labels';
+import {
+  alsoNamed,
+  answeredRows,
+  changedSince,
+  connectedRead,
+  drawsUnderlag,
+  groundsOf,
+  pageHoldsMore,
+  type Changed,
+  type OtherRead,
+} from '../../start-answer';
 import { useMarks, useObjectMark } from '../../marks';
 import { FigureLines } from './figure-line';
 import { ActionDialog } from '../work/action-dialog';
@@ -450,7 +461,7 @@ function HandoverOffer({
  * Clew keeps when it was, and the way to the same conversation in the system itself, where it continues with everything
  * that assistant can do. Everything on the surface is that assistant's; Clew offers nothing of its own under it.
  */
-function AssistantAnswer({
+export function AssistantAnswer({
   handover,
   isHeld,
   children,
@@ -695,7 +706,7 @@ function Sources({ sources }: { sources: SourceCitation[] }) {
 /** Under an answer: where it came from and, when a model wrote it, which one (D24), so a changed model is visible. A cited answer names its source in `Sources`, once. */
 const answerFooter = (meta: MessageMeta | undefined) =>
   (meta?.model ? `Svar från ${meta.model.title}` : undefined) || undefined;
-const citationSources = (sources: SourceCitation[]) =>
+export const citationSources = (sources: SourceCitation[]) =>
   Object.fromEntries(
     sources.map(s => [String(s.n), { title: s.label, ...(s.link && isWebAddress(s.link) ? { url: s.link } : {}) }]),
   );
@@ -949,9 +960,19 @@ const ClockTime = ({ value }: { value: string }) => (
  * sedan svaret"; the product owner, 2026-12-21, `changedSince`): the answer's words stay as they were written, and this
  * line says that the rows under it were read again, when, and how many there were when the answer was written. Each
  * time says its day where the two fall on different days. Ordinary text drawn with the rows it explains, so the log
- * says it with them, once.
+ * says it with them, once. `refresh` is the way to an answer that holds, where the answer can be refreshed (D181).
  */
-function ChangedSince({ changed, readAt, at }: { changed: Changed; readAt: string; at: string }) {
+function ChangedSince({
+  changed,
+  readAt,
+  at,
+  refresh,
+}: {
+  changed: Changed;
+  readAt: string;
+  at: string;
+  refresh?: ReactNode;
+}) {
   return (
     <HStack gap={2} vAlign="center" wrap="wrap">
       <Badge variant="warning" label="Ändrat sedan svaret" />
@@ -962,9 +983,97 @@ function ChangedSince({ changed, readAt, at }: { changed: Changed; readAt: strin
         <ClockTime value={at} />
         {` var de ${changed.then}.`}
       </Text>
+      {refresh}
     </HStack>
   );
 }
+/**
+ * "Uppdatera svaret" beside "Ändrat sedan svaret" (D181; plan step 4): the person's own press asks the question again as
+ * a turn that only reads, in the same conversation; this answer is never changed. It cannot be pressed while a turn is
+ * running, and a refresh that did not go through says so here, where it was pressed, as text the log reads once.
+ */
+function RefreshAnswer({
+  answerId,
+  read,
+  onPress,
+}: {
+  answerId: string;
+  read: string;
+  onPress?: (() => void) | undefined;
+}) {
+  const talk = useConversation();
+  const failed = talk.refreshFailed;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Uppdatera svaret"
+        isDisabled={talk.busy || !!talk.waiting}
+        onClick={() => {
+          void talk.refreshAnswer(answerId, read);
+          onPress?.();
+        }}
+      />
+      {failed?.answerId === answerId && failed.read === read && (
+        <HStack gap={1} vAlign="center">
+          <Icon icon="warning" color="warning" size="sm" />
+          <Text>{failed.message}</Text>
+        </HStack>
+      )}
+    </>
+  );
+}
+/**
+ * One read a person may try again where it stands (plan step 5): made again by the browser as the person, never by a
+ * model. `tried` is whether they have, `failing` that the last answer was a failure. A new failure changes nothing on
+ * the page, so it is announced; rows that come are said by the log they arrive in.
+ */
+function useReadAgain(view: ViewRef, enabled: boolean) {
+  const announce = useAnnounce();
+  const read = useQuery({ ...embedRead(view), enabled });
+  const [broke, setBroke] = useState(false);
+  if (read.isError && !broke) setBroke(true);
+  const [tried, setTried] = useState(false);
+  return {
+    read,
+    broke,
+    tried,
+    failing: !read.isSuccess,
+    again: async () => {
+      setTried(true);
+      if ((await read.refetch()).isError) announce(`${view.title} kunde inte läsas den här gången heller.`);
+    },
+  };
+}
+/** The state and the button of a read that did not answer. The button stays once it has, so the focus is never dropped. */
+function ReadAgain({
+  title,
+  failing,
+  busy,
+  onAgain,
+}: {
+  title: string;
+  failing: boolean;
+  busy: boolean;
+  onAgain: () => void;
+}) {
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      {failing && <Badge variant="warning" label="Kunde inte läsas" />}
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Läs igen"
+        aria-label={`Läs igen: ${title}`}
+        isLoading={busy}
+        onClick={onAgain}
+      />
+    </HStack>
+  );
+}
+/** The words of the way from a read under "Underlag" to its page, by the kind of its view: a list's whole, or the view. */
+const openWords = (kind: string | undefined) => (answersWithRows(kind) ? 'Öppna hela listan' : 'Öppna vyn');
 function ViewEmbed({
   view,
   rows,
@@ -972,6 +1081,8 @@ function ViewEmbed({
   answered,
   framed = true,
   headless = false,
+  refresh,
+  alsoIn,
   hrefFor,
   onShowAll,
 }: {
@@ -987,11 +1098,15 @@ function ViewEmbed({
   /** In a card of its own; a folded card is the card itself. */
   framed?: boolean;
   /**
-   * In a read's fold under "Underlag" on Start (`ReadFold`; the product owner, 2026-12-18): the fold's line has said the
-   * read's name, its system and its count, so the view draws no header, and the way to the view's own page stands under
-   * the rows, named by the read it leads to.
+   * In a read's fold under "Underlag" (`ReadFold`; the product owner, 2026-12-18): the fold's line has said the read's
+   * name, its system and its count, so the view draws no header, and the way to the view's own page stands under the
+   * rows, named by the read it leads to, where that page holds more than the fold (`pageHoldsMore`).
    */
   headless?: boolean;
+  /** "Uppdatera svaret", drawn only with "Ändrat sedan svaret" (D181). */
+  refresh?: ReactNode;
+  /** In which other reads under the answer a row's person is named (`alsoNamed`). */
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
   /** Where the view and its rows lead (D116): a list to its own page, one thing beside the page. */
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
@@ -1015,7 +1130,7 @@ function ViewEmbed({
   // Under "Underlag" the way to the view's own page says what it opens: a list's whole, or the view (D116). Two of them
   // stand in one answer, so each is named by its read as well.
   const kind = read.data?.view?.kind ?? catalogue?.find(v => v.capability === view.capability)?.kind;
-  const openLabel = answersWithRows(kind) ? 'Öppna hela listan' : 'Öppna vyn';
+  const openLabel = openWords(kind);
   const openPage = (
     <Button
       size="sm"
@@ -1045,6 +1160,7 @@ function ViewEmbed({
       {...(marks ? { only: marks } : whole ? {} : { limit: EMBED_ROWS })}
       heading={view.title}
       headless={headless}
+      alsoIn={alsoIn}
       onShowAll={onShowAll}
       showAllHref={hrefFor?.(view)}
       {...(hrefFor ? { hrefFor } : {})}
@@ -1057,16 +1173,19 @@ function ViewEmbed({
   // Where the read counts differently now than when the answer was written, the line that says so stands over its rows.
   const changed = changedSince(answered, read.data, read.dataUpdatedAt, at);
   const mark = changed && (
-    <ChangedSince changed={changed} readAt={new Date(read.dataUpdatedAt).toISOString()} at={at} />
+    <ChangedSince changed={changed} readAt={new Date(read.dataUpdatedAt).toISOString()} at={at} refresh={refresh} />
   );
+  const leads = headless && pageHoldsMore(read.data.view, read.data.output, rows, EMBED_ROWS);
   const body = headless ? (
     <VStack gap={2}>
       {mark}
       {drawn}
-      <HStack gap={2} wrap="wrap">
-        {showAll}
-        {openPage}
-      </HStack>
+      {(showAll || leads) && (
+        <HStack gap={2} wrap="wrap">
+          {showAll}
+          {leads && openPage}
+        </HStack>
+      )}
     </VStack>
   ) : more || mark ? (
     <VStack gap={2}>
@@ -1184,7 +1303,7 @@ function AnswerView({
   return null;
 }
 /**
- * A read an answer on Start rests on, under "Underlag" (the product owner, 2026-12-18, board Svar variant a, review
+ * A read an answer rests on, under "Underlag" (the product owner, 2026-12-18, board Svar variant a, review
  * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`; every read that can be opened again, the
  * product owner, 2026-12-21, `groundsOf`): a card that unfolds where it stands, composed as `FoldedCard` is, reading
  * the read with its own input as the person. The view the newest answer recorded is open from the start and read at
@@ -1192,17 +1311,22 @@ function AnswerView({
  * folding and unfolding again reads nothing more. Nothing opens or closes it but the person. Its line says the read's
  * name, its system, the days its input names where another read of the same capability stands beside it (`days`), and
  * its count: a fold open from the start says the whole read's in the view's own word once the read has answered
- * (`viewCount`, as the head of a read's card under an answer says it), before that what the turn counted; a fold read on
+ * (`heldNow`: "Inga frånvarande" where it holds nothing), before that what the turn counted; a fold read on
  * the person's unfolding keeps what the turn counted, so its name does not change under the focus. The read is the
- * embed's own, asked for by the same key (`embedRead`), so it is made once.
+ * embed's own, asked for by the same key (`embedRead`), so it is made once. Where it could not be read now, the fold says
+ * so and offers to read it again; `onRead` tells the section that the person's browser has this read.
  */
 function ReadFold({
   view,
   rows,
   open: initially,
+  reopened = false,
   days,
   at,
   answered,
+  refresh,
+  alsoIn,
+  onRead,
   animatedLayout,
   hrefFor,
   onShowAll,
@@ -1211,6 +1335,8 @@ function ReadFold({
   rows?: ViewRows | undefined;
   /** Open and read from the start. */
   open: boolean;
+  /** Drawn again after the refresh the person pressed for in it did not go through: open as they had it. */
+  reopened?: boolean;
   days?: string | undefined;
   at: string;
   /**
@@ -1218,15 +1344,25 @@ function ReadFold({
    * they are read, never in the fold's line, whose name does not change under the focus.
    */
   answered?: number | undefined;
+  refresh?: ReactNode;
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
+  onRead: () => void;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
-  const [open, setOpen] = useState(initially);
-  const [asked, setAsked] = useState(initially);
-  const read = useQuery({ ...embedRead(view), enabled: initially });
-  const count =
-    (initially && read.data?.view ? viewCount(read.data.view, read.data.output) : null) ?? rowsSummary(rows);
+  const [open, setOpen] = useState(initially || reopened);
+  const [asked, setAsked] = useState(initially || reopened);
+  useEffect(() => {
+    if (asked) onRead();
+  }, [asked, onRead]);
+  // How it stood when it was drawn: on the conversation's page an answer grows older while the page is open, and neither
+  // the fold nor its line changes for that.
+  const [first] = useState(initially);
+  const { read, broke, failing, again } = useReadAgain(view, asked);
+  // A list read now says what it holds now, or nothing where that is not known; before it has answered, and for a fold
+  // read on the person's unfolding, what the turn counted.
+  const count = first && read.data?.view ? heldNow(read.data.view, read.data.output) : rowsSummary(rows);
   const line = [view.source, days, count].filter(Boolean).join(DOT);
   return (
     <Card padding={3}>
@@ -1246,28 +1382,36 @@ function ReadFold({
         }
       >
         {asked && (
-          <ViewEmbed
-            view={view}
-            rows={rows}
-            at={at}
-            answered={answered}
-            framed={false}
-            headless
-            hrefFor={hrefFor}
-            onShowAll={onShowAll}
-          />
+          <VStack gap={2}>
+            {broke && !chartTableGone(view.capability, read.error) && (
+              <ReadAgain title={view.title} failing={failing} busy={read.isFetching} onAgain={() => void again()} />
+            )}
+            <ViewEmbed
+              view={view}
+              rows={rows}
+              at={at}
+              answered={answered}
+              framed={false}
+              headless
+              refresh={refresh}
+              alsoIn={alsoIn}
+              hrefFor={hrefFor}
+              onShowAll={onShowAll}
+            />
+          </VStack>
         )}
       </Collapsible>
     </Card>
   );
 }
 /**
- * A read an answer on Start rests on that cannot be opened here (`OtherRead`, `groundsOf`): one that did not answer, one
+ * A read an answer rests on that cannot be opened here (`OtherRead`, `groundsOf`): one that did not answer, one
  * whose view is not declared (D38), one kept without its input (too long to keep), and every read but the view of an
  * answer written before the reads were kept with their inputs, which keeps only which capability it read and how many
  * rows it answered. It is named and never unfolds. Its system, the days its input names where another read of the same
  * capability stands beside it (`days`), and its count follow its name; one that did not answer says so. `end` is the way
- * to the whole read, where the turn has one (a view that is not declared, or whose rows the answer is not about).
+ * to the whole read, where the turn has one (a view that is not declared, or whose rows the answer is not about). One
+ * that did not answer and was kept with its input is a `FailedRead` instead.
  */
 function ReadRow({
   read,
@@ -1280,7 +1424,7 @@ function ReadRow({
   days?: string | undefined;
   end?: ReactNode;
 }) {
-  const line = [system, days, !read.failed && read.rows !== undefined ? counted(read.rows) : null]
+  const line = [system, days, !read.failed && read.rows !== undefined ? countedOrNone(read.rows) : null]
     .filter(Boolean)
     .join(DOT);
   return (
@@ -1295,15 +1439,86 @@ function ReadRow({
   );
 }
 /**
- * What an answer on Start rests on (the product owner, 2026-12-18, board Svar variant a): under the one word "Underlag",
- * in place of the line of calls and the row "Visa i samtalet" the pane draws, a list of what the answer read, each in a
- * card of its own (`entries`: a read that can be opened again a fold, any other a row, `groundsOf`; the product owner,
- * 2026-12-21), and under it the sources the answer cites, in the line the conversation's page draws.
+ * A read that did not answer the turn, kept with its input (`Ground` `again`; plan step 5): the person may read it again
+ * where it stands, as themselves. Once it answers, its rows stand under its name; the answer's words are what they were.
  */
-function Underlag({ entries, sources }: { entries: { key: string; entry: ReactNode }[]; sources: SourceCitation[] }) {
-  const id = useId();
+function FailedRead({
+  view,
+  days,
+  at,
+  hrefFor,
+  onShowAll,
+}: {
+  view: ViewRef;
+  days?: string | undefined;
+  at: string;
+  hrefFor?: ((view: ViewRef) => string) | undefined;
+  onShowAll: () => void;
+}) {
+  const { read, tried, failing, again } = useReadAgain(view, false);
+  const line = [view.source, days].filter(Boolean).join(DOT);
+  const has = tried && !!read.data?.view;
   return (
-    <VStack gap={2} as="section" aria-labelledby={id}>
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Text weight="semibold">{view.title}</Text>
+          {line && <Text type="supporting">{`· ${line}`}</Text>}
+          <ReadAgain
+            title={view.title}
+            failing={!tried || failing}
+            busy={read.isFetching}
+            onAgain={() => void again()}
+          />
+        </HStack>
+        {has && <ViewEmbed view={view} at={at} framed={false} headless hrefFor={hrefFor} onShowAll={onShowAll} />}
+      </VStack>
+    </Card>
+  );
+}
+/** One entry under "Underlag": what it draws, told what the section knows of the reads beside it. */
+interface Entry {
+  key: string;
+  /** The read, where its rows may be laid beside another read's (`connectedRead`, `alsoNamed`). */
+  beside?: ViewRef | undefined;
+  draw: (section: { alsoIn: ReadonlyMap<string, string[]> | undefined; onRead: () => void }) => ReactNode;
+}
+/**
+ * What an answer rests on, on Start and on the conversation's page (the product owner, 2026-12-18, board Svar variant
+ * a): under the one word "Underlag", in place of the line of calls and the row "Visa i samtalet" the pane draws, a
+ * list of what the answer read, each in a card of its own (`entries`: a read that can be opened again a fold, any
+ * other a row, `groundsOf`; the product owner, 2026-12-21), and under it the sources the answer cites, in the line the
+ * conversation's page draws. The card on Start holds one, a region; a conversation holds one for each answer, so there
+ * it is a named group and no landmark (`group`).
+ *
+ * Two reads the person's browser has both read here say on their rows which people the other names too (`alsoNamed`; plan
+ * step 7). Nothing is read for that: a folded read is laid beside nothing until the person unfolds it.
+ */
+function Underlag({ entries, sources, group }: { entries: Entry[]; sources: SourceCitation[]; group: boolean }) {
+  const id = useId();
+  const [has, setHas] = useState<ReadonlySet<string>>(new Set());
+  const onRead = useCallback((key: string) => setHas(was => (was.has(key) ? was : new Set(was).add(key))), []);
+  const beside = entries.flatMap(e => (e.beside && has.has(e.key) ? [{ key: e.key, view: e.beside }] : []));
+  const answers = useQueries({ queries: beside.map(b => ({ ...embedRead(b.view), enabled: false })) });
+  const also = alsoNamed(
+    beside.flatMap(({ key, view }, i) => {
+      const answer = answers[i];
+      return answer?.isSuccess && answer.data.view
+        ? [
+            {
+              key,
+              capability: view.capability,
+              title: view.title,
+              input: view.input,
+              view: answer.data.view,
+              output: answer.data.output,
+            },
+          ]
+        : [];
+    }),
+  );
+  return (
+    <VStack gap={2} {...(group ? { role: 'group' } : { as: 'section' as const })} aria-labelledby={id}>
       <Text type="eyebrow" id={id}>
         Underlag
       </Text>
@@ -1311,7 +1526,7 @@ function Underlag({ entries, sources }: { entries: { key: string; entry: ReactNo
         <VStack gap={2} role="list">
           {entries.map(e => (
             <VStack key={e.key} role="listitem">
-              {e.entry}
+              <Drawn entry={e} alsoIn={also.get(e.key)} onRead={onRead} />
             </VStack>
           ))}
         </VStack>
@@ -1319,6 +1534,20 @@ function Underlag({ entries, sources }: { entries: { key: string; entry: ReactNo
       {sources.length > 0 && <Sources sources={sources} />}
     </VStack>
   );
+}
+/** An entry with its own steady `onRead`, so a fold tells the section once. */
+function Drawn({
+  entry,
+  alsoIn,
+  onRead,
+}: {
+  entry: Entry;
+  alsoIn: ReadonlyMap<string, string[]> | undefined;
+  onRead: (key: string) => void;
+}) {
+  const { key } = entry;
+  const read = useCallback(() => onRead(key), [onRead, key]);
+  return <>{entry.draw({ alsoIn, onRead: read })}</>;
 }
 /**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
@@ -1390,6 +1619,10 @@ function HeldAnswer() {
  * the work items are rows, and a view and the sources need room: one row says what they are and leads to the
  * conversation's page (`wholeHref`). A place that draws the work items its own way gives them as `items` (Hem's rows).
  *
+ * On the conversation's page an answer that kept its reads with their inputs draws the same "Underlag" as the card on
+ * Start, by the same mapping, in the place of its calls, its source line and its view's card (`drawsUnderlag`; plan step
+ * 2, 2026-12-22); an older answer keeps them.
+ *
  * In the answer's card on Start (`card`, as wide as the page's column; the product owner, 2026-12-18, board Svar
  * variant a, review `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`) the parts are the pane's,
  * except what the answer rests on: no calls over a written answer and no row "Visa i samtalet", but under the work
@@ -1420,6 +1653,7 @@ export function AssistantTurn({
   wholeHref,
   viewHref,
   onOpenView,
+  onRefresh,
   animatedLayout,
 }: {
   /** The turn on its way; while there is one it is what is drawn. */
@@ -1448,6 +1682,8 @@ export function AssistantTurn({
   wholeHref?: string | undefined;
   viewHref?: ((view: ViewRef) => string) | undefined;
   onOpenView?: ((view: ViewRef) => void) | undefined;
+  /** The person pressed "Uppdatera svaret" (D181), where the button leaves with the answer: the place moves the focus. */
+  onRefresh?: (() => void) | undefined;
   animatedLayout?: AnimatedLayout | undefined;
 }) {
   const talk = useConversation();
@@ -1458,7 +1694,8 @@ export function AssistantTurn({
   // The card is drawn under a written answer on the conversation's own page. Its read is the card's own, asked for by
   // the same key, so the calls know whether the card came back with its head, which says the system.
   const card = answerCard(m?.meta, latest);
-  const drawsCard = !!m && room === 'page' && m.meta?.withheld !== 'about' && !addsNothing(m);
+  const rests = drawsUnderlag(m?.meta, room);
+  const drawsCard = !!m && room === 'page' && !rests && m.meta?.withheld !== 'about' && !addsNothing(m);
   const opened = useQuery({
     ...embedRead(card?.view ?? { capability: '', input: {} }),
     enabled: drawsCard && card?.kind === 'open',
@@ -1504,29 +1741,33 @@ export function AssistantTurn({
   // D150: an answer the server no longer sends is a line in its place, wherever an answer is drawn.
   if (m.meta?.withheld === 'about') return <ChatSystemMessage>{WITHHELD_ANSWER}</ChatSystemMessage>;
   const pane = room !== 'page';
-  // The answer's card on Start, as wide as the page's column (the product owner, 2026-12-18): what the answer rests on
-  // is drawn under "Underlag" in the answer, in place of the calls over it and the pane's row "Visa i samtalet".
-  const wide = room === 'card';
   // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
   const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
   // An answer that adds nothing draws no card, and beside a page the card is not drawn: there the calls keep their systems.
   const unread = opened.isError || (opened.isSuccess && !opened.data?.view);
   const calls = readCalls(m, titleOf, systemOf, nameOf, drawsCard ? systemSaidBy(card, unread) : undefined);
   const sources = m.meta?.sources ?? [];
-  // The way to the whole read of a view the answer does not draw (`answerCard` `button`): on Start at the end of its
-  // read's row under "Underlag", elsewhere with the answer's other buttons. One label for both.
+  // The way to the whole read of a view the answer does not draw (`answerCard` `button`): at the end of its read's row
+  // under "Underlag", in the words the folds there have, elsewhere with the answer's other buttons.
   const showLabel =
-    card?.kind !== 'button' ? undefined : card.view.declared ? 'Visa allt' : `Visa ${card.view.title.toLowerCase()}`;
+    card?.kind !== 'button'
+      ? undefined
+      : rests
+        ? openWords(views?.find(v => v.capability === card.view.capability)?.kind)
+        : card.view.declared
+          ? 'Visa allt'
+          : `Visa ${card.view.title.toLowerCase()}`;
   const showButton = card?.kind === 'button' && showLabel && (
     <Button
       size="sm"
       label={showLabel}
+      {...(rests ? { 'aria-label': `${showLabel}: ${card.view.title}` } : {})}
       {...(viewHref ? { href: viewHref(card.view) } : { onClick: () => onOpenView?.(card.view) })}
     />
   );
-  // Under "Underlag" on Start: every read the answer rests on, a fold where it can be opened again and a row where it
-  // cannot (`groundsOf`), then what the turn did with its working material, whose words say a failure themselves.
-  const grounds = wide
+  // Under "Underlag": every read the answer rests on, a fold where it can be opened again and a row where it cannot
+  // (`groundsOf`), then what the turn did with its working material, whose words say a failure themselves.
+  const grounds = rests
     ? groundsOf(m.meta, latest, {
         titleOf,
         declares: capability => !!views?.find(v => v.capability === capability)?.kind,
@@ -1536,22 +1777,38 @@ export function AssistantTurn({
   // The way to the whole read of a view the answer does not draw is under "Underlag": at the end of its read's row, or
   // inside the read's fold where the answer is about rows the view would not name.
   const shownInRow = card?.kind === 'button' && grounds.some(g => (g.kind === 'row' ? g.button : g.recorded));
-  const entries = wide
+  // "Uppdatera svaret" beside a read that has changed, where the server would take it (`refreshRefusal`, D181 item 6).
+  const renewable = rests && !!talk.conversation && refreshRefusal(talk.conversation, m.id) === null;
+  const failedAt = talk.refreshFailed?.answerId === m.id ? talk.refreshFailed.read : null;
+  const entries: Entry[] = rests
     ? [
         ...grounds.map(g => ({
           key: g.key,
-          entry:
+          beside: g.kind === 'fold' && connectedRead(m.meta, g.view) ? g.view : undefined,
+          draw: ({ alsoIn, onRead }: Parameters<Entry['draw']>[0]) =>
             g.kind === 'fold' ? (
               <ReadFold
                 view={g.view}
                 rows={g.rows}
                 open={g.open}
+                reopened={failedAt === g.key}
                 days={g.days}
                 at={m.createdAt}
                 answered={answeredRows(m.meta, g.view)}
+                refresh={renewable ? <RefreshAnswer answerId={m.id} read={g.key} onPress={onRefresh} /> : undefined}
+                alsoIn={alsoIn}
+                onRead={onRead}
                 animatedLayout={animatedLayout}
                 hrefFor={viewHref}
                 onShowAll={() => onOpenView?.(g.view)}
+              />
+            ) : g.again ? (
+              <FailedRead
+                view={g.again}
+                days={g.days}
+                at={m.createdAt}
+                hrefFor={viewHref}
+                onShowAll={() => onOpenView?.(g.again!)}
               />
             ) : (
               <ReadRow read={g.read} system={g.system} days={g.days} end={g.button ? showButton : undefined} />
@@ -1559,7 +1816,7 @@ export function AssistantTurn({
         })),
         ...(m.meta?.materialSteps ?? []).map((s, i) => ({
           key: `material:${i}`,
-          entry: (
+          draw: () => (
             <Card padding={3}>
               <Text>{materialStepWords(s, nameOf)}</Text>
             </Card>
@@ -1569,11 +1826,11 @@ export function AssistantTurn({
     : [];
   // Keyed by the answer, so a fold the person closed is not carried over to the next answer's read.
   const underlag =
-    wide && (entries.length > 0 || sources.length > 0) ? (
-      <Underlag key={m.id} entries={entries} sources={sources} />
+    rests && (entries.length > 0 || sources.length > 0) ? (
+      <Underlag key={m.id} entries={entries} sources={sources} group={room === 'page'} />
     ) : null;
   // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
-  if (addsNothing(m)) return <>{wide ? underlag : calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
+  if (addsNothing(m)) return <>{rests ? underlag : calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
   // The item a turn's draft belongs to is not drawn whole above the draft (the product owner, 2026-11-16): the draft
   // names it and opens the action's dialog itself.
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;
@@ -1632,7 +1889,7 @@ export function AssistantTurn({
       {m.meta?.acts && m.meta.acts.length > 0 && <AnswerActs acts={m.meta.acts} />}
       {pane && actionDraft}
       {pane && recordDraft}
-      {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}
+      {!pane && !rests && sources.length > 0 && <Sources sources={sources} />}
       {/* A whole work item has no room beside a page: there one item is a row too, its name the link to it. */}
       {items !== undefined ? (
         items
@@ -1644,7 +1901,7 @@ export function AssistantTurn({
       ) : (
         cards.map(id => <TurnCard key={id} id={id} render={renderCard ?? (() => null)} />)
       )}
-      {wide ? (
+      {rests ? (
         underlag
       ) : pane ? (
         roomy.length > 0 && wholeHref && <NeedsRoom words={roomy} href={wholeHref} />
@@ -1675,7 +1932,7 @@ export function AssistantTurn({
   );
   return (
     <>
-      {calls.length > 0 && !wide && <ChatToolCalls calls={calls} />}
+      {calls.length > 0 && !rests && <ChatToolCalls calls={calls} />}
       {bare ? (
         // Without its bubble the answer still says when it came and which model wrote it, as the transcript does
         // (the product owner, 2026-11-20).
