@@ -12,7 +12,7 @@ import type {
   View,
 } from '@clew/contracts';
 import { viewRows } from '@clew/contracts';
-import { audiencedActorOf, CLEW_SOURCE } from '@clew/connectors';
+import { audiencedActorOf, CapabilityError, CLEW_SOURCE } from '@clew/connectors';
 import { InputError } from '../context';
 import type { threadAccess } from '../threads/access';
 import type { AloneOutcome, AssistantDeps } from './ports';
@@ -149,6 +149,8 @@ export interface Turn {
    * prepare, writes nothing in the person's own data and carries nothing out under an administrator's rule.
    */
   standing?: { task: string };
+  /** The earlier answer this turn refreshes (D181, `ConverseOptions.refresh`), by its message id: the turn only reads. */
+  refresh?: { of: string };
   /**
    * The title Clew's model is writing for the conversation this turn starts (`title.ts`), asked beside the turn's own
    * call once a model is resolved: its outcome never rejects, and a turn that ends without an answer stops it.
@@ -158,10 +160,13 @@ export interface Turn {
 /**
  * What only the server says about a turn, never read from `ConversationInput`, which a browser sends. `standing`: the
  * turn carries out a standing task the person set earlier (D176 item 9), named by its id; the question is the task's
- * text and the persona is a system context for the person, who is present but not watching this turn.
+ * text and the persona is a system context for the person, who is present but not watching this turn. `refresh`: the
+ * person asked for a fresh answer to the earlier answer `of` (D181); the question is that answer's own, and the turn
+ * makes reads and nothing else, whatever its model asks for.
  */
 export interface ConverseOptions {
   standing?: { task: string };
+  refresh?: { of: string };
 }
 /** How many rows an output holds: its declared view's rows, else a top-level `rows`; undefined when it has none. */
 const rowCount = (view: View | undefined, output: unknown): number | undefined => {
@@ -274,6 +279,9 @@ export function turnRunner(
     // turn and never told to anybody but the saved answer.
     const asked: EvidenceRequest[] = [];
     const run = async <O = unknown>(name: string, input: unknown, by?: { model: string }): Promise<O> => {
+      // The boundary of a refresh (D181), whoever asks: a propose or an execute reaches neither the registry nor a start.
+      if (turn.refresh && registry.find(name)?.capability.kind !== 'read')
+        throw new CapabilityError('Ett svar som uppdateras får bara läsa.', 'denied');
       known ??= registry.tools(audiencedActorOf(persona));
       const info = known.find(t => t.name === name);
       const step: Omit<TurnStep, 'status'> = {
@@ -359,6 +367,7 @@ export function turnRunner(
      * Shown as a step of its own; a start the person may not make, or one refused, is told to the model in Swedish.
      */
     const startAction: Turn['startAction'] = async (action, values, by, leftOut = []) => {
+      if (turn.refresh) return { prepared: false, note: ACTION_MISSING };
       const step: Omit<TurnStep, 'status' | 'title'> = {
         id: nextStep(),
         capability: action.capability,
@@ -434,7 +443,7 @@ export function turnRunner(
       if (!deps.alone || !turn.conversation) return undefined;
       if (turn.reservedDecision !== undefined)
         return turn.reservedDecision === threadId && !turn.alone ? { unsure: true } : undefined;
-      if (turn.standing || turn.signal?.aborted || !turn.decisionContext.eligible()) return undefined;
+      if (turn.standing || turn.refresh || turn.signal?.aborted || !turn.decisionContext.eligible()) return undefined;
       if (!turn.acts.reserve()) return undefined;
       // Parallel calls can start distinct items. Claim the decision before awaiting the port and release it only
       // on an explicit refusal. A lost reply can still mean that the ledger approved the action.
@@ -554,6 +563,7 @@ export function turnRunner(
       acts: turnActs(),
       startAction,
       ...(opts.standing ? { standing: { task: opts.standing.task } } : {}),
+      ...(opts.refresh ? { refresh: { of: opts.refresh.of } } : {}),
     };
     return turn;
   };

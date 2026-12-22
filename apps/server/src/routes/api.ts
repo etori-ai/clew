@@ -72,6 +72,7 @@ import { personKeys } from '../composition/person-keys';
 import { capabilityRoutes } from './capabilities';
 import { objectsRoutes } from './objects';
 import { conversationMaterialRoutes } from './conversation-material';
+import { conversationRefreshRoutes } from './conversation-refresh';
 import { assistantOwnRoutes } from './assistant-own';
 import { calendarRoutes } from './calendar';
 import { executionRoutes } from './executions';
@@ -518,6 +519,8 @@ api.get('/conversation/turns/:turn', async c =>
  * a conversation holds now, and an item removed (`conversation-material.ts`).
  */
 api.route('/', conversationMaterialRoutes({ material: conversationMaterial }));
+/** A fresh, read-only answer to an earlier one (D181, `conversation-refresh.ts`). */
+api.route('/', conversationRefreshRoutes({ refresh: assistant.refresh }));
 /** The assistant's reminders and notes for the person (D176 item 9): read, and taken away (`assistant-own.ts`). */
 api.route('/', assistantOwnRoutes({ own }));
 api.route(

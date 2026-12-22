@@ -1008,6 +1008,40 @@ describe('with a model', () => {
   });
 });
 
+test("the day's shifts of the time system reach the model as that they are shown and how many, never whose they are (D38, D97 item 6)", async () => {
+  const handed: unknown[] = [];
+  const generate: ModelGenerate = async ({ tools }) => {
+    const read = tools[toToolName('timesheet.today')] as {
+      execute: (input: unknown, options: unknown) => Promise<unknown>;
+    };
+    const output = await read.execute({}, {});
+    handed.push(output);
+    // The most a model can do with what it was handed: write all of it into its answer.
+    return { text: JSON.stringify(output), toolCalls: [{ capability: 'timesheet.today', input: {}, output }] };
+  };
+  const extra = fixtureConnectors({ only: ['timesheet'], clock: () => new Date(T0) }).connectors;
+  const w = world({ generate, extra });
+  // The manager's own view names everyone, by name and by key.
+  const today = await w.run<{ rows: Array<Record<string, unknown>> }>(hillevi, 'timesheet.today', {});
+  expect(today.rows.map(r => [r.person, r.name])).toEqual([
+    ['hassan', 'Hassan Ali'],
+    ['lena', 'Lena Öhman'],
+    ['omar', 'Omar Haddad'],
+    ['aisha', 'Aisha El Amin'],
+  ]);
+  const turn = await w.assistant.converse(hillevi, { text: 'Hur ser dagens pass ut?' });
+  expect(handed).toEqual([{ shown: true, view: 'Dagens pass', rows: 4, note: expect.any(String) }]);
+  const meta = turn.thread.messages.at(-1)!.meta;
+  expect(meta?.reads).toEqual([{ capability: 'timesheet.today', rows: 4 }]);
+  expect(meta?.evidence).toEqual([{ capability: 'timesheet.today', input: {}, rows: 4 }]);
+  // Neither what it was handed nor what the turn keeps, the messages and the audit row, holds a name, a key, an
+  // employment number or the ward.
+  const kept = JSON.stringify([handed, turn.thread.messages, w.store.audit]);
+  expect(kept).not.toMatch(
+    /Hassan|Lena|Omar|Aisha|Öhman|Haddad|El Amin|"(hassan|lena|omar|aisha)"|hr:emp|timesheet:shift|Björken/i,
+  );
+});
+
 describe('a turn heard while it runs (D36)', () => {
   const textOf = (events: TurnEvent[]) =>
     events.reduce((text, e) => (e.type === 'text' ? (e.reset ? e.delta : text + e.delta) : text), '');
@@ -4353,8 +4387,8 @@ describe('what an answer rests on, read by read (the product owner, 2026-12-21)'
       { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2, modelScope: true },
       // A read that declares no view is not drawn again from an input: it keeps none.
       { capability: 'schema.note', rows: 2, modelScope: true },
-      // A failure says only that.
-      { capability: 'schema.day', failed: true },
+      // A failure says that, and keeps its input by the same rule, so the person can make that read again.
+      { capability: 'schema.day', input: { day: '2027-03-17' }, failed: true },
       // An input longer than the limit is not kept.
       { capability: 'schema.day', rows: 3, modelScope: true },
     ]);

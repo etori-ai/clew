@@ -4662,6 +4662,11 @@ export const MessageMetaSchema = object({
    * is drawn from `view` and `reads`.
    */
   evidence: Type.Optional(Type.Array(EvidenceReadSchema, { maxItems: EVIDENCE_MAX })),
+  /**
+   * The answer this turn refreshed ("Uppdatera svaret", D181), by its message id in the same conversation. On the new
+   * answer, and on its question too, which stands when the answer is withheld and binds the turn key to the refresh.
+   */
+  refreshOf: Type.Optional(id),
   assistant: Type.Optional(AssistantMode),
   source: Type.Optional(Type.String()),
   /** The sources a document answer cites (D26), numbered as `[n]` in the body; refs only. */
@@ -6769,6 +6774,55 @@ export type ConversationResponse = Static<typeof ConversationResponseSchema>;
  */
 export const WrittenTurnSchema = object({ written: Type.Union([ConversationResponseSchema, Type.Null()]) });
 export type WrittenTurn = Static<typeof WrittenTurnSchema>;
+/** "Uppdatera svaret" (D181): a fresh answer to `answerId`, an earlier answer in the conversation, under a turn key. */
+export const RefreshAnswerInput = object({ conversationId: id, answerId: id, turn: TurnKey });
+export type RefreshAnswerInput = Static<typeof RefreshAnswerInput>;
+/**
+ * Why an answer cannot be refreshed: it is not an answer in this conversation (`missing`), another system's assistant
+ * answered or took part (`handover`), its point was an action (`action`), its question came with something a refresh
+ * does not carry (`attached`), or it keeps no read that answered (`evidence`).
+ */
+export type RefreshRefusal = 'missing' | 'handover' | 'action' | 'attached' | 'evidence';
+/**
+ * Whether an answer can be refreshed (D181), or why not. The one rule: the server refuses by it and the page hides the
+ * button by it. Null when it can. Pure, over the conversation as the person reads it now.
+ */
+export function refreshRefusal(
+  thread: Pick<Thread, 'kind' | 'messages' | 'askedBeside'>,
+  answerId: string,
+): RefreshRefusal | null {
+  const at = thread.messages.findIndex(m => m.id === answerId);
+  const answer = thread.messages[at];
+  const question = thread.messages[at - 1];
+  if (thread.kind !== 'question' || answer?.role !== 'assistant' || question?.role !== 'user') return 'missing';
+  const meta = answer.meta ?? {};
+  const asked = question.meta ?? {};
+  if (meta.assistant === 'handover' || meta.handover || meta.handedBack || meta.consulted?.length || asked.handed)
+    return 'handover';
+  if (
+    meta.shape === 'forslag' ||
+    meta.draft ||
+    meta.recordDraft ||
+    meta.prepared ||
+    meta.toolStart ||
+    meta.acts?.length
+  )
+    return 'action';
+  // The digest covers the page's subject and what stood open there. Only on the question that started the conversation
+  // can the subject alone be told apart: the conversation then keeps the page, and the thing when there was one.
+  const pageAlone = at === 1 && !!thread.askedBeside;
+  if (
+    asked.chips?.length ||
+    asked.material ||
+    thread.askedBeside?.thing ||
+    (asked.turnPageHash && !pageAlone) ||
+    meta.material ||
+    meta.materialSteps?.length ||
+    meta.basis?.material?.length
+  )
+    return 'attached';
+  return meta.evidence?.some(read => !read.failed) ? null : 'evidence';
+}
 /**
  * A capability the turn reads while the person waits (D36): which system, what it asks, and how long it took. Shown
  * live under the question; the turn's audit row still names the tools once the answer is written.

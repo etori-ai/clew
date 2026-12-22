@@ -83,7 +83,7 @@ describe('what an answer rests on (evidenceOf)', () => {
     ]);
   });
 
-  test('a request that only failed says so and keeps no input; it does not hide another input of the same read that answered', () => {
+  test('a request that only failed says so and keeps its input, to be made again; it does not hide another input of the same read that answered', () => {
     expect(
       evidenceOf([
         day({ day: '2027-03-15' }, answered(3)),
@@ -92,7 +92,7 @@ describe('what an answer rests on (evidenceOf)', () => {
       ]),
     ).toEqual([
       { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
-      { capability: 'schema.day', failed: true },
+      { capability: 'schema.day', input: { day: '2027-03-17' }, failed: true },
     ]);
   });
 
@@ -178,7 +178,7 @@ describe('what an answer rests on (evidenceOf)', () => {
     ).toEqual([
       { capability: 'clew.search', input: { query: 'fall' }, rows: 2, modelScope: true },
       { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
-      { capability: 'clew.search', failed: true },
+      { capability: 'clew.search', input: { query: 'ras' }, failed: true },
       // A read that keeps neither an input nor a count is still marked as made in process.
       { capability: 'clew.note', modelScope: true },
     ]);
@@ -195,8 +195,8 @@ describe('what an answer rests on (evidenceOf)', () => {
     expect(evidenceOf([own(answered(4)), day(at, answered(3)), own(failed)])).toEqual([
       { capability: 'schema.day', input: at, rows: 3 },
     ]);
-    // Only failed in process: a failure, and nothing more.
-    expect(evidenceOf([own(failed), own(failed)])).toEqual([{ capability: 'schema.day', failed: true }]);
+    // Only failed in process: a failure with its input, and no scope, since it counted nothing.
+    expect(evidenceOf([own(failed), own(failed)])).toEqual([{ capability: 'schema.day', input: at, failed: true }]);
   });
 
   test('at most EVIDENCE_MAX entries, the first ones; the request the answer’s view was read with is kept among them', () => {

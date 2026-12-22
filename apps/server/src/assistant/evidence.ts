@@ -74,7 +74,8 @@ function keptInput(declared: boolean, input: unknown): Record<string, unknown> |
  * What an answer rests on, from the read requests of its turn in the order they were made. One entry a request, in the
  * place it was first made; the same request made again (the same capability with the same input, whatever the order of
  * its keys) is that entry. A request that answered is its last answer, with that answer's count, its input where it is
- * kept, and `modelScope` unless a connected system made that answer; one that only failed says so, and nothing more. A
+ * kept, and `modelScope` unless a connected system made that answer; one that only failed says so, with its input where
+ * it is kept and nothing else, so that the person can make that read again where it stands ("Läs igen"). A
  * failure never stands in for an answer of the same request, before it or after it, and two inputs of one capability
  * are two entries. A request still running has none. At most `max`, the first ones; when there are more, the request
  * `keep` names (the one the answer's view was read with) is among them.
@@ -105,8 +106,13 @@ export function evidenceOf(
           ...(answered.connected ? {} : { modelScope: true as const }),
         },
       });
-    } else if (made.some(r => r.outcome && 'failed' in r.outcome))
-      entries.push({ key, read: { capability: made[0]!.capability, failed: true } });
+    } else {
+      const failed = made.filter(r => r.outcome && 'failed' in r.outcome).at(-1);
+      if (!failed) continue;
+      // Its input is kept by the same rule as an answered read's, so the person can make that one read again.
+      const input = keptInput(failed.declared, failed.input);
+      entries.push({ key, read: { capability: failed.capability, ...(input ? { input } : {}), failed: true } });
+    }
   }
   if (entries.length <= max) return entries.map(e => e.read);
   const kept = keep ? requestKey(keep.capability, keep.input) : undefined;
