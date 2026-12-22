@@ -21,22 +21,26 @@ describe('the card each answer keeps', () => {
     const rows = { count: 4, show: 'named' as const, marks: ['0123456789abcdef'] };
     expect(answerCard(meta({ viewRows: rows }), true)).toEqual({ kind: 'open', view, rows });
   });
-  test('an older answer keeps its card folded, saying its title, system and count without reading', () => {
+  test('an older answer keeps its card folded, saying its count without reading', () => {
     expect(answerCard(meta({ viewRows: { count: 22, show: 'all' } }), false)).toEqual({
       kind: 'folded',
       view,
       rows: { count: 22, show: 'all' },
-      summary: 'Kompetens · 22 rader',
     });
-    expect(
-      answerCard(
-        meta({ viewRows: { count: 22, show: 'named', marks: ['0123456789abcdef', 'fedcba9876543210'] } }),
-        false,
-      ),
-    ).toMatchObject({ kind: 'folded', summary: 'Kompetens · 2 av 22 rader' });
+    const named = { count: 22, show: 'named' as const, marks: ['0123456789abcdef', 'fedcba9876543210'] };
+    expect(answerCard(meta({ viewRows: named }), false)).toMatchObject({ kind: 'folded', rows: named });
+    expect(rowsSummary({ count: 22, show: 'all' })).toBe('22 rader');
+    expect(rowsSummary(named)).toBe('2 av 22 rader');
     // A view that is not a list (a record, a detail) has no count to say.
-    expect(answerCard(meta(), false)).toMatchObject({ kind: 'folded', summary: 'Kompetens' });
+    expect(answerCard(meta(), false)).toEqual({ kind: 'folded', view });
+    expect(rowsSummary(undefined)).toBeUndefined();
     expect(rowsSummary({ count: 1, show: 'all' })).toBe('1 rad');
+  });
+  test('the count is said in the view’s own word where the page knows it', () => {
+    const shift = { one: 'pass', other: 'pass' };
+    expect(rowsSummary({ count: 4, show: 'all' }, shift)).toBe('4 pass');
+    expect(rowsSummary({ count: 0, show: 'all' }, shift)).toBe('Inga pass');
+    expect(rowsSummary({ count: 4, show: 'named', marks: ['0123456789abcdef'] }, shift)).toBe('1 av 4 pass');
   });
   test('a card that would show rows the answer is not about, and an undeclared view, are the button to the whole read', () => {
     expect(answerCard(meta({ viewRows: { count: 22, show: 'none' } }), true)).toEqual({ kind: 'button', view });

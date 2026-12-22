@@ -1,4 +1,4 @@
-import type { Area, MessageMeta, ViewRef } from '@clew/contracts';
+import type { Area, MessageMeta, ViewNoun, ViewRef } from '@clew/contracts';
 import { counted, countedOrNone } from './components/views/panel-labels';
 
 /**
@@ -13,15 +13,15 @@ import { counted, countedOrNone } from './components/views/panel-labels';
 export type ViewRows = NonNullable<MessageMeta['viewRows']>;
 export type AnswerCard =
   | { kind: 'open'; view: ViewRef; rows?: ViewRows }
-  | { kind: 'folded'; view: ViewRef; rows?: ViewRows; summary: string }
+  | { kind: 'folded'; view: ViewRef; rows?: ViewRows }
   | { kind: 'button'; view: ViewRef };
 
-/** How many rows a folded card holds, as the turn counted them: "4 rader", or "1 av 4 rader" for the rows named, "Inga rader" for none. */
-export function rowsSummary(rows: ViewRows | undefined): string | undefined {
+/** How many rows a folded card holds, as the turn counted them: "4 rader", or "1 av 4 rader" for the rows named, "Inga rader" for none; in the view's own word ("4 pass") where the page knows it (`noun`). */
+export function rowsSummary(rows: ViewRows | undefined, noun?: ViewNoun): string | undefined {
   if (!rows) return undefined;
   return rows.show === 'named' && rows.marks
-    ? `${rows.marks.length} av ${counted(rows.count)}`
-    : countedOrNone(rows.count);
+    ? `${rows.marks.length} av ${counted(rows.count, noun)}`
+    : countedOrNone(rows.count, noun);
 }
 
 /** The card one answer draws: open when it is the latest answer, folded when an older one, else its button; none without a view. */
@@ -31,13 +31,7 @@ export function answerCard(meta: MessageMeta | undefined, latest: boolean): Answ
   const rows = meta?.viewRows;
   if (!view.declared || rows?.show === 'none') return { kind: 'button', view };
   if (latest) return { kind: 'open', view, ...(rows ? { rows } : {}) };
-  const count = rowsSummary(rows);
-  return {
-    kind: 'folded',
-    view,
-    ...(rows ? { rows } : {}),
-    summary: [view.source, count].filter(Boolean).join(' · '),
-  };
+  return { kind: 'folded', view, ...(rows ? { rows } : {}) };
 }
 
 /**

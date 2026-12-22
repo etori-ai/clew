@@ -504,7 +504,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
     [announce, landed, tracked],
   );
   const refresh = useCallback(
-    async (answerId: string, read: string) => {
+    async (answerId: string, read: string, holdsFocus?: () => boolean) => {
       if (!conversation || busyRef.current) return;
       const at = conversation.messages.findIndex(m => m.id === answerId);
       const question = conversation.messages[at - 1];
@@ -522,6 +522,12 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
       setPending({ text: question.body, chips: [], at: new Date().toISOString(), steps: [], answer: '' });
       announce('Uppdaterar svaret …');
       const left = () => controller.signal.aborted && abortReason.current === 'leave';
+      // The button goes as the new answer lands: where it still holds the focus, the box takes it, as after a question.
+      const land = async (response: ConversationResponse) => {
+        const held = holdsFocus?.() ?? false;
+        await landed(response, left);
+        if (held && !left()) input.current?.focus();
+      };
       try {
         await tracked(async () => {
           try {
@@ -530,12 +536,12 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
               event => setPending(p => p && onTurnEvent(p, event)),
               controller.signal,
             );
-            await landed(response, left);
+            await land(response);
           } catch (e) {
             const stopped = controller.signal.aborted;
             const written = left() ? null : await refreshedUnder(turn, answerId);
             if (written) {
-              await landed(written, left);
+              await land(written);
               if (stopped) announce('Svaret hann uppdateras innan det stoppades. Det nya svaret står i samtalet.');
               return;
             }

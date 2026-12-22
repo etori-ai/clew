@@ -1,5 +1,5 @@
-import { rowMark, stockholmDate, viewRows } from '@clew/contracts';
-import type { EvidenceRead, MessageMeta, ThreadMessage, View, ViewRef } from '@clew/contracts';
+import { refreshRefusal, rowMark, stockholmDate, viewRows } from '@clew/contracts';
+import type { EvidenceRead, MessageMeta, Thread, ThreadMessage, View, ViewRef } from '@clew/contracts';
 import { answerCard, type ViewRows } from './answer-card';
 import { counted, shortDay } from './components/views/panel-labels';
 import { isSide } from './conversation-about';
@@ -53,6 +53,14 @@ export function previousExchange(
         );
   return before?.answer ? { question: before.question, answer: before.answer } : null;
 }
+
+/**
+ * Whether an answer offers "Uppdatera svaret" (D181 item 10): the server would take it (`refreshRefusal`), and no message
+ * of the conversation is already its refresh (`refreshOf`). An answer refreshed once keeps its mark and its line, which
+ * are still true of it; the newest answer of the chain is the one to refresh.
+ */
+export const refreshable = (thread: Pick<Thread, 'kind' | 'messages' | 'askedBeside'>, answerId: string): boolean =>
+  refreshRefusal(thread, answerId) === null && !thread.messages.some(m => m.meta?.refreshOf === answerId);
 
 /** From how many characters an answer's own words are taken to push the follow-up field away (`leadsToFollowUp`). */
 const LONG_ANSWER = 900;

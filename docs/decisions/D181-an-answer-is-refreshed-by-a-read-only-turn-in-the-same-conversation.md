@@ -34,7 +34,11 @@ is a new turn in the same conversation, and the server lets it do nothing but re
    when it ended without an answer, holds `refresh: { of: <message id> }` beside its reads and their counts, and no
    word of the question or of either answer.
 10. **The button stands with the mark.** "Uppdatera svaret" is drawn beside "Ändrat sedan svaret" over the rows of the
-    read that changed, under "Underlag" on Start and on the conversation's page, and only where `refreshRefusal` is null.
+    read that changed, under "Underlag" on Start and on the conversation's page, and only where `refreshRefusal` is null
+    and no later answer in the conversation is already this one's refresh (`refreshOf`). An answer that has been
+    refreshed keeps its mark and its line, which are still true of it; the newest answer of the chain is the one to
+    refresh. This is the page's rule and not a refusal of the server's. Where the pressed button still holds the focus
+    when the new answer arrives, the focus goes to the conversation's box, since the button goes.
     An answer with no detected change offers none, and the pane beside a page, which draws no reads, has none. It is
     disabled while a turn is running. After a refresh that failed, the next press on the same answer carries the same
     key, since the first may have been written after its stream broke.

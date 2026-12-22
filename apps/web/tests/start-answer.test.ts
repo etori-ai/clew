@@ -15,6 +15,7 @@ import {
   otherReads,
   pageHoldsMore,
   previousExchange,
+  refreshable,
   sameInput,
   type Ground,
   type NamedRead,
@@ -713,5 +714,25 @@ describe('a read that found nothing, and one that did not answer', () => {
       again: { capability: 'a.b', input: { unit: 'u' } },
     });
     expect(at({})).not.toHaveProperty('again');
+  });
+});
+
+describe('which answer offers a refresh', () => {
+  const rests: Meta = { evidence: [{ capability: 'hr.x', input: {}, rows: 1 }] };
+  const talk = (...messages: ThreadMessage[]) => ({ kind: 'question' as const, messages });
+  const first = [asked('q1', 'Vem är borta?'), answered('a1', 'En.', rests)];
+  const again = (n: number, of: string) => [
+    asked(`q${n}`, 'Vem är borta?', { refreshOf: of }),
+    answered(`a${n}`, 'Två.', { ...rests, refreshOf: of }),
+  ];
+  const offered = (thread: ReturnType<typeof talk>) =>
+    thread.messages.filter(m => refreshable(thread, m.id)).map(m => m.id);
+  test('one a later message refreshed offers none; the newest of the chain does', () => {
+    expect(offered(talk(...first))).toEqual(['a1']);
+    expect(offered(talk(...first, ...again(2, 'a1')))).toEqual(['a2']);
+    expect(offered(talk(...first, ...again(2, 'a1'), ...again(3, 'a2')))).toEqual(['a3']);
+  });
+  test('an ordinary question after it takes nothing from it, and what the server refuses is not offered', () => {
+    expect(offered(talk(...first, asked('q2', 'Tack'), answered('a2', 'Varsågod.')))).toEqual(['a1']);
   });
 });

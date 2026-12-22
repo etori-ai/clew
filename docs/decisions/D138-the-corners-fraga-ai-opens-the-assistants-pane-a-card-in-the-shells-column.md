@@ -131,11 +131,13 @@ assistants. The aim is that they meet the new parts through what they already kn
    the same input, and matched on that key alone. It is worked out in the browser, reads nothing, is kept nowhere and
    reaches no model. A row that says nothing claims nothing, since the two may cover different units, and no count or
    judgement is drawn from it. A view has no way to declare which day its rows are for, so the day is not compared.
-   A read's line tells its three states apart while folded: its count, "Inga …" in the view's own word ("Inga rader"
-   before it is read) where it holds nothing, or the badge "Kunde inte läsas". Of a read of Clew's own that the assistant
-   found empty, the line says no count, since the person's may hold something. A read that did not answer is read again
-   as the person by "Läs igen", without a turn: in a fold the browser could not read, and on the row of a read the turn
-   could not make, where its input was kept. No line sums the reads up. Key figures are one group and count no rows.
+   A read's line tells its three states apart while folded: its count, "Inga …" where it holds nothing, or the badge
+   "Kunde inte läsas". It counts in the view's own word ("4 pass") as soon as the browser has any answer of that read, and
+   in "rader" until then: nothing is read to learn the word, and a fold the person has opened says it once it is folded
+   again. Of a read of Clew's own that the assistant found empty, the line says no count, since the person's may hold
+   something. A read that did not answer is read again as the person by "Läs igen", without a turn: in a fold the browser
+   could not read, and on the row of a read the turn could not make, where its input was kept. No line sums the reads up.
+   Key figures are one group and count no rows.
 10. **A conversation is found under Samtal in the row of pages.** The shell lists no latest conversations. The pane
     continues the person's latest conversation about its subject by itself.
 11. **A phone has no pane**: the corner's button leads to the conversation's page with the subject beside it.

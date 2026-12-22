@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { answersWithRows, refreshRefusal, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
+import { notifyManager, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { answersWithRows, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
@@ -14,6 +14,8 @@ import type {
   Thread,
   ThreadMessage,
   TurnStep,
+  View,
+  ViewNoun,
   ViewRef,
 } from '@clew/contracts';
 import {
@@ -60,6 +62,7 @@ import {
 import { mobileQuery } from '../../media';
 import { dayLabel, displayDate, timeRange, weekNumber } from '@clew/calendar/dates';
 import { areasQuery, calendarWeekQuery, entityDetailQuery, threadQuery, viewQuery } from '../../queries';
+import { keys } from '../../query-keys';
 import { DeclaredView, heldNow } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
 import { consulting, type ConsultOnWay } from './turns';
@@ -72,6 +75,7 @@ import {
   drawsUnderlag,
   groundsOf,
   pageHoldsMore,
+  refreshable,
   type Changed,
   type OtherRead,
 } from '../../start-answer';
@@ -1010,8 +1014,9 @@ function RefreshAnswer({
         variant="secondary"
         label="Uppdatera svaret"
         isDisabled={talk.busy || !!talk.waiting}
-        onClick={() => {
-          void talk.refreshAnswer(answerId, read);
+        onClick={event => {
+          const pressed = event.currentTarget;
+          void talk.refreshAnswer(answerId, read, () => document.activeElement === pressed);
           onPress?.();
         }}
       />
@@ -1023,6 +1028,30 @@ function RefreshAnswer({
       )}
     </>
   );
+}
+/**
+ * The view's own word for a read's rows ("pass"), where the person's browser already has an answer of that read, with
+ * whatever input: the word is the view's, the same for all of them. The catalogue does not say it, so it is unknown until
+ * then, and nothing is read to learn it.
+ */
+function useKnownNoun(capability: string): ViewNoun | undefined {
+  const client = useQueryClient();
+  const cache = client.getQueryCache();
+  return useSyncExternalStore(
+    useCallback(heard => cache.subscribe(notifyManager.batchCalls(heard)), [cache]),
+    () => {
+      for (const [, answer] of client.getQueriesData<{ view?: View }>({ queryKey: keys.viewRead(capability) }))
+        if (answer?.view && 'noun' in answer.view && answer.view.noun) return answer.view.noun;
+      return undefined;
+    },
+  );
+}
+/** The same for the line of a fold: learnt while it is folded and kept while it is open, so a read its unfolding made does not change its name under the focus. */
+function useFoldNoun(capability: string, open: boolean): ViewNoun | undefined {
+  const known = useKnownNoun(capability);
+  const [noun, setNoun] = useState(known);
+  if (!open && known && known !== noun) setNoun(known);
+  return noun;
 }
 /**
  * One read a person may try again where it stands (plan step 5): made again by the browser as the person, never by a
@@ -1229,6 +1258,8 @@ function FoldedCard({
 }) {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
+  const noun = useFoldNoun(card.view.capability, open);
+  const line = [card.view.source, rowsSummary(card.rows, noun)].filter(Boolean).join(DOT);
   return (
     <Card padding={3}>
       <Collapsible
@@ -1242,7 +1273,7 @@ function FoldedCard({
         trigger={
           <>
             <Text weight="semibold">{card.view.title}</Text>
-            <Text type="supporting">{` · ${card.summary}`}</Text>
+            {line && <Text type="supporting">{` · ${line}`}</Text>}
           </>
         }
       >
@@ -1312,7 +1343,8 @@ function AnswerView({
  * name, its system, the days its input names where another read of the same capability stands beside it (`days`), and
  * its count: a fold open from the start says the whole read's in the view's own word once the read has answered
  * (`heldNow`: "Inga frånvarande" where it holds nothing), before that what the turn counted; a fold read on
- * the person's unfolding keeps what the turn counted, so its name does not change under the focus. The read is the
+ * the person's unfolding keeps what the turn counted. What the turn counted is said in the view's own word where the
+ * browser knows it (`useFoldNoun`), learnt only while folded, so the name does not change under the focus. The read is the
  * embed's own, asked for by the same key (`embedRead`), so it is made once. Where it could not be read now, the fold says
  * so and offers to read it again; `onRead` tells the section that the person's browser has this read.
  */
@@ -1362,7 +1394,8 @@ function ReadFold({
   const { read, broke, failing, again } = useReadAgain(view, asked);
   // A list read now says what it holds now, or nothing where that is not known; before it has answered, and for a fold
   // read on the person's unfolding, what the turn counted.
-  const count = first && read.data?.view ? heldNow(read.data.view, read.data.output) : rowsSummary(rows);
+  const noun = useFoldNoun(view.capability, open);
+  const count = first && read.data?.view ? heldNow(read.data.view, read.data.output) : rowsSummary(rows, noun);
   const line = [view.source, days, count].filter(Boolean).join(DOT);
   return (
     <Card padding={3}>
@@ -1424,7 +1457,8 @@ function ReadRow({
   days?: string | undefined;
   end?: ReactNode;
 }) {
-  const line = [system, days, !read.failed && read.rows !== undefined ? countedOrNone(read.rows) : null]
+  const noun = useKnownNoun(read.capability);
+  const line = [system, days, !read.failed && read.rows !== undefined ? countedOrNone(read.rows, noun) : null]
     .filter(Boolean)
     .join(DOT);
   return (
@@ -1777,8 +1811,8 @@ export function AssistantTurn({
   // The way to the whole read of a view the answer does not draw is under "Underlag": at the end of its read's row, or
   // inside the read's fold where the answer is about rows the view would not name.
   const shownInRow = card?.kind === 'button' && grounds.some(g => (g.kind === 'row' ? g.button : g.recorded));
-  // "Uppdatera svaret" beside a read that has changed, where the server would take it (`refreshRefusal`, D181 item 6).
-  const renewable = rests && !!talk.conversation && refreshRefusal(talk.conversation, m.id) === null;
+  // "Uppdatera svaret" beside a read that has changed, where the server would take it and no later answer is its refresh (D181).
+  const renewable = rests && !!talk.conversation && refreshable(talk.conversation, m.id);
   const failedAt = talk.refreshFailed?.answerId === m.id ? talk.refreshFailed.read : null;
   const entries: Entry[] = rests
     ? [

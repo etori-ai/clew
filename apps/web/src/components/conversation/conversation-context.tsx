@@ -128,8 +128,8 @@ export interface ConversationState {
    * stopped (a proposal already made into an item, WD-L3): then the written turn is drawn and nothing goes back.
    */
   stop(): void;
-  /** "Uppdatera svaret" (D181, `Turns.refresh`), and the refresh that did not go through, said where it was pressed. */
-  refreshAnswer(answerId: string, read: string): Promise<void>;
+  /** "Uppdatera svaret" (D181, `Turns.refresh`), and the refresh that did not go through, said where it was pressed. `holdsFocus`: the pressed button still has the focus, which it takes with it when it goes. */
+  refreshAnswer(answerId: string, read: string, holdsFocus?: () => boolean): Promise<void>;
   refreshFailed: RefreshFailed | null;
   performActions(actions: ClewAction[]): Promise<void>;
   cancelActions(): void;

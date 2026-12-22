@@ -306,9 +306,11 @@ test.describe('the cards in a conversation', () => {
     await expect(folded).toBeInViewport();
     expect((await folded.boundingBox())!.y).toBe(before);
     await page.keyboard.press('Enter');
-    await expect(folded).toHaveAttribute('aria-expanded', 'false');
+    // Folded again it counts in the view's own word, which the read has told by now.
+    const known = log.getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 kompetenser', exact: true });
+    await expect(known).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('Enter');
-    await expect(folded).toHaveAttribute('aria-expanded', 'true');
+    await expect(known).toHaveAttribute('aria-expanded', 'true');
     await expect(log.getByText('Brandskydd', { exact: true })).toBeVisible();
     expect(reads).toEqual(['competence.attention', 'competence.holdings']);
     await expectNoAxeViolations(page);
@@ -467,6 +469,15 @@ test.describe('the conversation’s page and the card on Start', () => {
     await expect(grounds.nth(0).getByText('Brandskydd', { exact: true })).toBeVisible();
     await expect(older).toBeFocused();
     expect(reads).toEqual(['competence.attention', 'competence.holdings']);
+    // The view's own word is known now: the newest answer's fold of the same read says it at once, this one when folded.
+    await expect(folds.nth(1)).toHaveAccessibleName('Mina kompetenser · Kompetens · 6 kompetenser');
+    await page.keyboard.press('Enter');
+    const said = grounds
+      .nth(0)
+      .getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 kompetenser', exact: true });
+    await expect(said).toHaveAttribute('aria-expanded', 'false');
+    await expect(said).toBeFocused();
+    expect(reads).toEqual(['competence.attention', 'competence.holdings']);
     await expectNoAxeViolations(page);
   });
 
@@ -518,7 +529,7 @@ test.describe('the conversation’s page and the card on Start', () => {
     ),
   });
 
-  test('Uppdatera svaret adds the new exchange last, leaves the earlier answer as it stood, and holds its focus; a failure says so beside it', async ({
+  test('Uppdatera svaret adds the new exchange last, leaves the earlier answer as it stood with its mark, and only the newest can be refreshed; a failure says so beside it', async ({
     page,
     api,
   }) => {
@@ -544,8 +555,19 @@ test.describe('the conversation’s page and the card on Start', () => {
     await expect(log.getByText('Det uppdaterade svaret.', { exact: true })).toBeVisible();
     await expect(log.getByRole('article')).toHaveCount(6);
     await expect(log.getByText('Maria Källströms brandskydd går ut 20 januari 2027.', { exact: true })).toBeVisible();
-    await expect(press).toBeFocused();
+    // The earlier answer has been refreshed: its mark and its line are still true of it, and its button is gone. The
+    // focus it held is the box's, as after a question.
+    const line = /^Lästes om kl\. 9:00 och har 4 /;
+    await expect(old.getByText('Ändrat sedan svaret', { exact: true })).toBeVisible();
+    await expect(old.getByText(line)).toBeVisible();
+    await expect(press).toHaveCount(0);
+    await expect(composer(page)).toBeFocused();
     await expect(composer(page)).toHaveText('');
+    // The new answer rests on a read that has changed too: it is the one that can be refreshed, and the last in turn.
+    const newest = log.getByRole('group', { name: 'Underlag', exact: true }).nth(2);
+    const next = newest.getByRole('button', { name: 'Uppdatera svaret', exact: true });
+    await expect(log.getByRole('button', { name: 'Uppdatera svaret' })).toHaveCount(1);
+    await expect(next).toBeVisible();
     expect(api.refreshes).toHaveLength(2);
     // The same answer pressed again after a failure goes under the same key.
     expect(api.refreshes[1]).toEqual(api.refreshes[0]);

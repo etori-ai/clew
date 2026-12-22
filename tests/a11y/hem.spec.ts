@@ -1000,6 +1000,8 @@ test.describe('Underlag in the answer on Start', () => {
   const WHO_EVIDENCE = { capability: 'hr.whoIsOn', input: {}, rows: 2 };
   /** A read that is folded: its trigger says its name, its system and the count the turn recorded. */
   const WHO = 'Vem är på plats i dag? · Personalsystemet · 2 rader';
+  /** The same once the browser has read it and it is folded again: the count in the view's own word. */
+  const WHO_KNOWN = 'Vem är på plats i dag? · Personalsystemet · 2 schemalagda';
   const readFold = (card: Locator, name: string | RegExp) =>
     underlag(card).getByRole('button', { name, exact: typeof name === 'string' });
   /** Every request for a read's view, by the read's name. */
@@ -1083,11 +1085,12 @@ test.describe('Underlag in the answer on Start', () => {
     await expect(grounds.getByRole('link', { name: 'Öppna hela listan: Vem är på plats i dag?' })).toHaveCount(0);
     // Its name stays what it was while it is read: nothing is said of it again.
     await expect(who).toHaveAccessibleName(WHO);
-    // Folding and unfolding again reads nothing more.
+    // Folding and unfolding again reads nothing more; folded, it counts in the view's own word.
     await who.click();
-    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    const known = readFold(card, WHO_KNOWN);
+    await expect(known).toHaveAttribute('aria-expanded', 'false');
     await expect(grounds.getByText('Omar Haddad')).toBeHidden();
-    await who.click();
+    await known.click();
     await expect(grounds.getByText('Omar Haddad')).toBeVisible();
     expect(made).toHaveLength(1);
     await expect(page).toHaveURL('/');
@@ -1127,7 +1130,9 @@ test.describe('Underlag in the answer on Start', () => {
         from: '/',
       })}`,
     );
-    await third.click();
+    // The other day is a read of the same view, so its word is known before that day is read.
+    await expect(third).toHaveCount(0);
+    await readFold(card, 'Frånvaro en dag · Personalsystemet · 3 nov. 2026 · 1 frånvarande').click();
     await expect(underlag(card).getByText('Sara Nyström')).toBeVisible();
     expect(made.map(body => JSON.parse(body))).toEqual([{ date: '2026-11-04' }, { date: '2026-11-03' }]);
     await expectNoAxeViolations(page);
@@ -1172,13 +1177,14 @@ test.describe('Underlag in the answer on Start', () => {
     await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
     await expect(who).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    const known = readFold(card, WHO_KNOWN);
+    await expect(known).toHaveAttribute('aria-expanded', 'false');
     await expect(underlag(card).getByText('Omar Haddad')).toBeHidden();
-    await expect(who).toBeFocused();
+    await expect(known).toBeFocused();
     // Tab leaves the trigger for what follows it, and Shift+Tab returns to it.
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
-    await expect(who).toBeFocused();
+    await expect(known).toBeFocused();
     await expect(page).toHaveURL('/');
   });
 
@@ -1524,7 +1530,7 @@ test.describe('Underlag in the answer on Start', () => {
     await refresh(card).click();
     await expect(underlag(card).getByText(api.refreshFails)).toBeVisible();
     await expect(who).toHaveAttribute('aria-expanded', 'true');
-    await expect(who).toHaveAccessibleName('Vem är på plats i dag? · Personalsystemet · 3 rader');
+    await expect(who).toHaveAccessibleName('Vem är på plats i dag? · Personalsystemet · 3 schemalagda');
     await expect(card.getByRole('log')).toContainText('Sök i telefonboken: 2 rader.');
     await expect(card.getByRole('button', { name: /Förra frågan/ })).toHaveCount(0);
     expect(await reflowProblems(page)).toEqual([]);
@@ -1699,6 +1705,45 @@ test.describe('Underlag in the answer on Start', () => {
     expect(made.length).toBeLessThanOrEqual(1);
     await expect(page.getByRole('log').getByRole('link', { name: 'Visa allt' })).toHaveCount(0);
     await expect(page.getByRole('log').getByText(/^Läste |verktygsanrop/)).toHaveCount(0);
+  });
+
+  test('a folded read counts in its view’s own word once that is known: on Start, on the conversation’s page and in the refreshed answer, with no read made for it', async ({
+    page,
+    api,
+  }) => {
+    const rests = [
+      { ...VIEW_EVIDENCE, rows: 3 },
+      { capability: 'timesheet.today', input: {}, rows: 3 },
+      { capability: 'hr.absentToday', input: {}, rows: 2 },
+    ];
+    api.answerEvidence = rests;
+    const shifts = readsOf(page, 'timesheet.today');
+    const absent = readsOf(page, 'hr.absentToday');
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    // Not read yet, so its word is not known; it is learnt when read, and said once the fold is closed again.
+    const unread = readFold(card, / · 3 rader$/);
+    await expect(unread).toHaveAttribute('aria-expanded', 'false');
+    await unread.click();
+    await expect(underlag(card).getByText('Sara Nyström').first()).toBeVisible();
+    await expect(unread).toHaveAttribute('aria-expanded', 'true');
+    await unread.click();
+    await expect(readFold(card, / · 3 pass$/)).toHaveAttribute('aria-expanded', 'false');
+    await expect(readFold(card, / · 3 pass$/)).toBeFocused();
+    // The conversation's page draws the same read folded, in the same word.
+    await card.getByRole('link', { name: 'Öppna i Min AI' }).click();
+    const grounds = page.getByRole('log').getByRole('group', { name: 'Underlag', exact: true });
+    await expect(grounds.getByRole('button', { name: / · 3 pass$/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(grounds.getByRole('button', { name: /^Frånvarande i dag .* 2 rader$/ })).toHaveCount(1);
+    // So does the answer that comes when it is refreshed.
+    await grounds.getByRole('button', { name: 'Uppdatera svaret', exact: true }).click();
+    await expect(grounds).toHaveCount(2);
+    await expect(grounds.nth(1).getByRole('button', { name: / · 3 pass$/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(grounds.nth(0).getByRole('button', { name: / · 3 pass$/ })).toHaveCount(1);
+    expect(shifts).toHaveLength(1);
+    expect(absent).toHaveLength(0);
+    await expectNoAxeViolations(page);
   });
 
   test('a proposal answer’s week is drawn whole in the card, its days under the card’s heading, with no row that leads to the conversation for it', async ({
