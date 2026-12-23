@@ -2,6 +2,20 @@ import { keepPreviousData, useQueries } from '@tanstack/react-query';
 import { ENTITY_NAMES_MAX, type Subject } from '@clew/contracts';
 import { entityNamesQuery } from './queries';
 
+/** What a row whose person the reader may not see is called where the source gave only its own key for them. */
+export const SOMEONE = 'Medarbetare';
+/** A source's own reference to a record ("hr:emp:1003"), which is never a person's name. */
+const SOURCE_REF = /^[a-z][a-z0-9-]*:[a-zA-Z][a-zA-Z0-9-]*:\S+$/;
+/**
+ * What a row that names a person by key (a view's `subject`, D97 item 6) is called: the name Clew's directory gives this
+ * reader (`useSubjectNames`), else the source's own words for the row, which it chose for this reader ("En kollega"),
+ * and never the key itself: a row whose words are only that is the neutral word.
+ */
+export function personLabel(words: string, key: unknown, name: string | null): string {
+  if (name) return name;
+  return (typeof key === 'string' && words === key) || SOURCE_REF.test(words) ? SOMEONE : words;
+}
+
 const subjectId = (s: Subject) => `${s.entity}:${s.key}`;
 
 /**

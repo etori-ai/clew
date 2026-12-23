@@ -10,12 +10,19 @@ import {
 } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type {
+  AssistantAct,
   ConversationInput,
+  ConversationMaterial,
   ConversationResponse,
+  MaterialItem,
+  MaterialOffer,
+  MaterialRef,
   EffectPreview,
   ExecutionSummary,
   ItemEvent,
   MenuEntry,
+  MessageMeta,
+  RefreshAnswerInput,
   OrganisationReporting,
   PanelViewSpec,
   Thread,
@@ -46,10 +53,10 @@ import {
   user,
   siteHeader,
 } from './data';
-import { newsItemOutput, newsItemSpec, newsSpec } from './data';
+import { newsItemOutput, newsItemSpec, newsSpec, withConsults } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
-import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
+import { ENTITY_NAMES_MAX, providerAddressProblem, refreshRefusal, turnPageHash } from '@clew/contracts';
 import {
   yearPlanBetween,
   yearPlanDaysBetween,
@@ -67,7 +74,7 @@ import type {
   YearPlanUnit,
 } from '@clew/contracts';
 import { YEAR_PLAN_READER_UNIT, yearPlanUnits, type YearPlanStored } from './year-plan';
-import type { AssistantReach, NewsResult, RecordAction } from '@clew/contracts';
+import type { AssistantReach, NewsResult, RecordAction, ToolStart, ToolStartRef } from '@clew/contracts';
 import {
   assistantStatus,
   modelDetail,
@@ -172,6 +179,9 @@ import { errandsOutput, errandsSpec, smErrandOutput, smErrandSpec } from './erra
 import { deskRequestOutput, deskRequestSpec, requestsOutput, requestsSpec } from './requests';
 import { BoardingMock, boardingOff, equipmentAnswer, orderReceipt } from './boarding';
 import { entityMatchFor, entityPages, entityRowsFor, entitySummaryFor, type EntityRoster } from './entity-pages';
+import { EntrancesAdminMock } from './entrances-admin';
+import type { EntranceMock } from './entrances';
+import type { ToolMock } from './source-tools';
 import { manifestReference } from '../../packages/connectors/src/reference';
 import { previewManifest } from '../../packages/connectors/src/preview';
 import { parseManifest } from '../../packages/connectors/src/remote';
@@ -257,6 +267,12 @@ const talkTime = (instant: string) =>
     minute: '2-digit',
   }).format(new Date(instant));
 
+/** What each of the finance connector's key figures says it is about: the cost centre and the year. */
+const BUDGET_OF = {
+  unit: 'kr',
+  period: 'Kostnadsställe KS-4410, helår 2026',
+  dataAt: '2026-11-04T00:00:00.000Z',
+};
 /**
  * What a fixture connector answers for a read a spec opens, for the suite's manager on 4 November (the connectors'
  * fixtures in `connectors/`): answered with the view the manifest declares (`manifestView`), as the registry passes it.
@@ -274,12 +290,77 @@ const READS: Record<string, unknown> = {
     ],
     rule: 'Rutin 4.2: samtal inom två veckor efter tredje korta frånvaron på sex månader.',
   },
+  // The unit's schedule today: a row per shift, each employee by user name, as the unit's manager reads it.
+  'hr.whoIsOn': {
+    date: '2026-11-04',
+    onDuty: ['Anna Lindqvist 07:00–16:00', 'Omar Haddad 12:00–20:00'],
+    absent: [{ name: 'Sara Nyström', kind: 'sjuk' }],
+    rows: [
+      { person: 'anna', name: 'Anna Lindqvist', start: '07:00', end: '16:00' },
+      { person: 'omar', name: 'Omar Haddad', start: '12:00', end: '20:00' },
+    ],
+  },
   'finance.budget': {
-    label: 'Kostnadsställe KS-4410',
+    label: 'Kostnadsställe KS-4410, helår 2026',
     deviationPct: -1.9,
     driver: 'vikarier −710 tkr',
     budget: 37_400_000,
     forecast: 38_110_000,
+  },
+  // The same cost centre and year as three key figures in one group, as the finance connector answers them.
+  'finance.metrics': {
+    metrics: [
+      { id: 'budget', label: 'Budget', value: 37_400_000, tone: 'none', ...BUDGET_OF },
+      { id: 'forecast', label: 'Prognos', value: 38_110_000, tone: 'none', ...BUDGET_OF },
+      {
+        id: 'deviation',
+        label: 'Avvikelse',
+        value: 710_000,
+        tone: 'warn',
+        comparison: 'över budget (1,9 %), största orsak: vikarier −710 tkr',
+        ...BUDGET_OF,
+      },
+    ],
+  },
+  // The ward's shifts today as the time system answers its manager: each employee by user name, and a colleague of
+  // another unit without a key and without a ref.
+  'timesheet.today': {
+    date: '2026-11-04',
+    rows: [
+      {
+        ref: 'timesheet:shift:1001:2026-11-04',
+        person: 'anna',
+        name: 'Anna Lindqvist',
+        start: '07:00',
+        end: '16:00',
+        ward: 'Björken',
+        absent: false,
+      },
+      {
+        ref: 'timesheet:shift:1008:2026-11-04',
+        person: 'sara',
+        name: 'Sara Nyström',
+        start: '07:00',
+        end: '16:00',
+        ward: 'Björken',
+        absent: false,
+      },
+      { name: 'En kollega', start: '12:00', end: '20:00', ward: 'Björken', absent: false },
+    ],
+  },
+  // Who is away today, as the HR system answers the unit's manager.
+  'hr.absentToday': {
+    date: '2026-11-04',
+    rows: [
+      { ref: 'hr:absence:1008:2026-11-03', person: 'sara', name: 'Sara Nyström', kind: 'Sjuk', from: '2026-11-03' },
+      {
+        ref: 'hr:absence:1011:2026-11-02',
+        person: 'jonas',
+        name: 'Jonas Kask',
+        kind: 'Vård av barn',
+        from: '2026-11-02',
+      },
+    ],
   },
   'incidents.deviations': {
     rows: [
@@ -334,13 +415,71 @@ export class MockApi {
     confirmed?: boolean;
     /** The page the question was asked beside (`ConversationInput.page`, D141): its subject and its words. */
     page?: { subject: string; label: string };
+    /** The working material's space the question went with (`ConversationInput.material`, D176 item 5). */
+    material?: string;
+    materialRefs?: string[];
     /** The thing that stands open where the question was asked (`ConversationInput.thing`, D136 item 1). */
-    thing?: { kind: string; id?: string; capability?: string; input?: Record<string, unknown> };
+    thing?: {
+      kind: string;
+      id?: string;
+      capability?: string;
+      input?: Record<string, unknown>;
+      page?: string;
+      part?: string;
+    };
   }[] = [];
   /** The conversations the conversation's page marked as opened (`POST /conversations/:id/opened`, D141 rule 6). */
   opened: string[] = [];
+  /**
+   * Working material (D176 item 5), as the server and the workbench answer it: what the person may hand in (none
+   * unless a test offers it, and then nothing about files is drawn), the spaces and what each holds, which space is a
+   * conversation's, and what a conversation's messages refer to that is gone.
+   */
+  materialOffer: MaterialOffer | null = null;
+  spaces = new Map<string, MaterialItem[]>();
+  materialOf = new Map<string, string>();
+  materialGone = new Map<string, MaterialRef[]>();
+  /** The server refuses the next file with this sentence, as a 400 (`{ error }`). */
+  materialRefusal: string | null = null;
+  /** Reading a conversation's working material fails, as the server answers when the workbench is down. */
+  materialFails = false;
+  /** The next answer keeps this table of a read too long for the model (`MessageMeta.material` on the answer). */
+  keepTable: { name: string; rows: number } | null = null;
+  /** Every file handed in, as it was sent: the name from its header, its type, its size and the space it went to. */
+  handedIn: { name: string; type: string; size: number; space: string | null }[] = [];
+  /** Every item taken away. */
+  removedMaterial: { space: string; item: string }[] = [];
+  /**
+   * Reads their source refuses, by name, with the source's words (`POST /api/cap/:name` answers 400): a chart of the
+   * working material whose table is gone is refused "Arbetsmaterialet finns inte.".
+   */
+  refusedReads = new Map<string, string>();
+  /** A test holds a file on its way to the workbench open until it lets it go (`holdMaterial`). */
+  private materialHeld?: Promise<void>;
+  holdMaterial() {
+    let release!: () => void;
+    this.materialHeld = new Promise(resolve => (release = resolve));
+    return () => {
+      release();
+      this.materialHeld = undefined;
+    };
+  }
+  /** A conversation's or a space's working material as the server answers it. */
+  private materialIn(space: string, conversationId?: string): ConversationMaterial {
+    const gone = conversationId ? this.materialGone.get(conversationId) : undefined;
+    return { space, items: this.spaces.get(space) ?? [], ...(gone?.length ? { gone } : {}) };
+  }
   /** The work items the next answers name (`MessageMeta.cards`); none unless a test sets them. */
   answerCards: string[] | undefined;
+  /** What the next answer carried out alone (`MessageMeta.acts`, D176 item 8); none unless a test sets it. */
+  answerActs: AssistantAct[] | undefined;
+  /** What the next answers read (`MessageMeta.reads`, D122 item 8), as the server keeps it; none unless a test sets it. */
+  answerReads: MessageMeta['reads'];
+  /**
+   * The reads the next answers rest on with their inputs (`MessageMeta.evidence`), as the server keeps them for
+   * "Underlag" (the product owner, 2026-12-21); none unless a test sets it, so an answer is drawn as one written before.
+   */
+  answerEvidence: MessageMeta['evidence'];
   /** The key each question went with (WD-L3), in the order asked; `asked` holds the rest of what was sent. */
   turnKeys: string[] = [];
   /** What was written under a question's key, as the server keeps it on the question (WD-L3). */
@@ -348,7 +487,7 @@ export class MockApi {
   async recordTurn(
     turn: string,
     response: ConversationResponse,
-    input: Pick<ConversationInput, 'chips' | 'beside' | 'page' | 'thing'> = {},
+    input: Pick<ConversationInput, 'chips' | 'beside' | 'page' | 'thing' | 'material' | 'materialRefs'> = {},
   ) {
     const question = response.thread.messages.filter(m => m.role === 'user').at(-1)!;
     const pageHash = await turnPageHash(input);
@@ -660,6 +799,21 @@ export class MockApi {
    * every route is refused as the server's guard refuses it, and the system is not among the person's.
    */
   boarding: BoardingMock | null = null;
+  /**
+   * Administration › Ingångar (D178): the entrances and what the person keeps of them (`entrances-admin.ts`). None by
+   * default, so the list every page asks for an editor without a capability answers empty.
+   */
+  entrancesAdmin = new EntrancesAdminMock({ empty: true });
+  /** Audience entrances (D178) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
+  entrances: EntranceMock | null = null;
+  /** Tools of connected systems (D179, `source-tools.ts`). Null: a spec has none, and any read of one fails it. */
+  tools: ToolMock | null = null;
+  /**
+   * A tool's start Clew's assistant prepares in every answer of its own from here on (D176 item 3), kept on the answer's
+   * message as the server keeps it (`MessageMeta.toolStart`): the whole start with what was filled in, or the tool alone
+   * as a message written before the values were kept holds it.
+   */
+  toolStart: ToolStart | ToolStartRef | null = null;
   /** Utvecklingssamtal (D96). False: the person has no talks system, so both reads are refused as the registry refuses them. */
   talksOffered = true;
   /** False: another system answers the profile; the reads are read-only (no `id`, a `link` on every row) and the writes refused. */
@@ -702,6 +856,10 @@ export class MockApi {
   menu: MenuEntry[] = [];
   /** Every read the person may open (D116), with the kind of its view: a table or a list opens on its own page. */
   views: ViewEntry[] = fixtureViews();
+  /** Every "Uppdatera svaret" as it was sent (D181), what the next one answers, and the message it fails with. */
+  refreshes: RefreshAnswerInput[] = [];
+  refreshed: { body: string; meta?: MessageMeta } = { body: 'Det uppdaterade svaret.' };
+  refreshFails: string | null = null;
   /** The views an administrator has put in the menu on the admin pages, by capability name. */
   menuOn: string[] = [];
   /** The chosen views an administrator moved to the row under the header (D152). */
@@ -720,6 +878,11 @@ export class MockApi {
   routes: RegExp | undefined = undefined;
   /** A question to the assistant that matches is held for naming the person's staff (D125 item 13). */
   holds: RegExp | undefined = undefined;
+  /**
+   * Clew's assistant consults other systems' assistants in the middle of a turn of its own (D177 item 9): the answers it
+   * keeps, in the order asked, and its own words under them ('' for none). Each is streamed as it is written, then kept.
+   */
+  consults: { answers: import('@clew/contracts').ConsultedAnswer[]; own: string } | undefined = undefined;
   currentModel = 'gpt-oss-120b';
   output: unknown = {
     date: '2026-11-04',
@@ -900,9 +1063,23 @@ export class MockApi {
     this.revision++;
     await this.notify();
   }
+  /**
+   * The audience entrances changed (D178): one was made, published, given other editors or removed. The stream's shared
+   * counter for them moves, the sixth part of the revision as the server folds the counters in (`SHARED_CONTENT`).
+   */
+  async entrancesChanged() {
+    this.entrancesRevision++;
+    await this.notify();
+  }
+  /** The entrances' shared counter, in the revision the stream says. */
+  private entrancesRevision = 0;
+  /** The revision as the server's stream says it: the person's own counter, then the shared ones in their order. */
+  private get streamRevision() {
+    return [this.revision, 0, 0, 0, 0, this.entrancesRevision].join(':');
+  }
   /** A notice on the open change stream (D46), as the server sends one when something of the person's is committed. */
   private async notify() {
-    const data = JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY });
+    const data = JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY });
     try {
       await this.page?.evaluate(data => {
         const open = (window as unknown as { changeStreams?: Set<EventSource> }).changeStreams;
@@ -1006,7 +1183,7 @@ export class MockApi {
       return route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY })}\n\n`,
+        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY })}\n\n`,
       });
     if (path === `/threads/${id}/execution/check`) return json(this.threads.find(t => t.id === id));
     // A decision in doubt the person lets go (DE-M2), refused as the server refuses it: one being read back now (the mock
@@ -1099,6 +1276,8 @@ export class MockApi {
             },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
+            // D178 item 6: whether the person keeps an audience entrance, with the capability or as an editor.
+            keepsEntrance: this.entrancesAdmin.keepsAny(this.admin && this.capabilities.includes('admin.entrances')),
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.
             relations: this.relations,
           })
@@ -1151,6 +1330,9 @@ export class MockApi {
           })
         : json({ today: TODAY, items: applies ? this.yearPlanNow(TODAY, YEAR_PLAN_READER_UNIT) : [] });
     }
+    // Ingångar (D178) answers an entrance's editor too, who holds no capability: the routes decide who may do what.
+    if (path === '/admin/entrances' || path.startsWith('/admin/entrances/'))
+      return this.entrancesAdmin.handle(route, path, this.admin && this.capabilities.includes('admin.entrances'));
     if (path.startsWith('/admin/')) {
       if (!this.admin)
         return route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } });
@@ -1528,11 +1710,14 @@ export class MockApi {
           rowOn = rowOn.filter(n => menuOn.includes(n));
           for (const [area, on] of Object.entries(patch.figures ?? {}))
             figuresOff = on ? figuresOff.filter(a => a !== area) : [...new Set([...figuresOff, area])];
-          const differs = (key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'header' | 'url') =>
-            key in patch && patch[key] !== c[key];
+          const differs = (
+            key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'consultUnasked' | 'computeOn' | 'header' | 'url',
+          ) => key in patch && patch[key] !== c[key];
           // A change that changes nothing writes nothing, so the version stays, as the server answers it.
           const changed =
-            (['state', 'scanEnabled', 'toolsEnabled', 'header', 'url'] as const).some(differs) ||
+            (['state', 'scanEnabled', 'toolsEnabled', 'consultUnasked', 'computeOn', 'header', 'url'] as const).some(
+              differs,
+            ) ||
             ('audience' in patch && JSON.stringify(patch.audience) !== JSON.stringify(c.audience)) ||
             'capabilities' in patch ||
             'lens' in patch ||
@@ -1547,6 +1732,10 @@ export class MockApi {
             ...('audience' in patch ? { audience: patch.audience! } : {}),
             ...('scanEnabled' in patch ? { scanEnabled: patch.scanEnabled! } : {}),
             ...('toolsEnabled' in patch ? { toolsEnabled: patch.toolsEnabled! } : {}),
+            // Only a connection with the assistants profile has the switch (D177 item 9).
+            ...('consultUnasked' in patch && 'consultUnasked' in c ? { consultUnasked: patch.consultUnasked! } : {}),
+            // Only a connection whose reads can be kept as a table has its switch (D176 item 5).
+            ...('computeOn' in patch && 'computeOn' in c ? { computeOn: patch.computeOn! } : {}),
             ...('header' in patch ? { header: patch.header! } : {}),
             ...('url' in patch ? { url: patch.url! } : {}),
             updatedAt: NOW,
@@ -2310,6 +2499,22 @@ export class MockApi {
       return this.competenceTypes
         ? json({ output: this.competenceHoldings, source: 'Kompetens', view: holdingsSpec })
         : route.fulfill({ status: 404, json: { error: 'Okänd förmåga.' } });
+    // Audience entrances (D178) and the actions that stand by themselves (`entrances.ts`), when a spec gives the reader
+    // them. With none, the list the header's Verktyg reads on every page is empty, and any other such read fails the
+    // test as unmocked.
+    if (this.entrances) {
+      const answered = await this.entrances.handle(route, path, this);
+      if (answered !== null) return answered;
+    } else if (path === '/entrances' && !post) return json({ entrances: [] });
+    // Ingångar with nothing published.
+    else if (path === '/entrances/overview' && !post) return json({ entrances: [], makes: false });
+    // Start reads the person's stars on every visit ("Mina verktyg"): with no entrance, none.
+    else if (path === '/favourites' && request.method() === 'GET') return json({ items: [] });
+    // Tools of connected systems (D179, `source-tools.ts`), when a spec gives the person some.
+    if (this.tools) {
+      const answered = await this.tools.handle(route, path);
+      if (answered !== null) return answered;
+    }
     // Introduktion och avslut (D124): the module's own routes, refused while it is off; the layers are an
     // administrator's with `admin.boarding` alone.
     if (path.startsWith('/boarding/')) {
@@ -2369,13 +2574,16 @@ export class MockApi {
     }
     // A read a spec opens, as its connector answers it, with the view its manifest declares.
     const read = path.startsWith('/cap/') ? path.slice('/cap/'.length) : null;
+    // A read its source refuses, as `/api/cap` passes a connector's refusal on: a 400 in the source's words.
+    const refused = read ? this.refusedReads.get(read) : undefined;
+    if (refused) return route.fulfill({ status: 400, json: { error: refused } });
     const view = read && read in READS ? manifestView(read) : undefined;
     if (read && view) return json({ output: READS[read], source: view.source, view });
-    // A read the person may open that declares no view (D116, `views`), drawn as it is: `hr.whoIsOn`, whose answer is
-    // the suite's `output`, and a read a test adds to `views` itself to stand for one. Every other read of the fixture
-    // connectors answers its own shape, so it is in `READS` or fails the test as unmocked.
+    // A read the person may open that declares no view (D116, `views`), drawn as it is: a read a test adds to `views`
+    // itself to stand for one, whose answer is the suite's `output`. Every read of the fixture connectors answers its
+    // own shape, so it is in `READS` or fails the test as unmocked.
     const listed = path.startsWith('/cap/') ? this.views.find(v => v.capability === path.slice(5)) : undefined;
-    const standIn = !!listed && (listed.capability === 'hr.whoIsOn' || !CATALOGUED.has(listed.capability));
+    const standIn = !!listed && !CATALOGUED.has(listed.capability);
     if (listed && standIn && !listed.kind)
       return json({ output: this.output, source: SOURCES[listed.capability.split('.')[0]!] ?? 'Personalsystemet' });
     // A capability the registry does not know (D23) is the route's 404; the suite fails on one it reads.
@@ -2406,11 +2614,128 @@ export class MockApi {
       const more = rest.length > this.conversationPage;
       return json({ conversations: page, next: more ? cursor(page.at(-1)!) : null });
     }
+    // Working material (D176 item 5): the offer, a file's bytes put into a space (a new one when none is named), what a
+    // space holds, what a conversation's holds with what is gone, and one item taken away.
+    if (path === '/conversation/material/offer' && !post)
+      return json(this.materialOffer ? { offer: this.materialOffer } : {});
+    if (path === '/conversation/material') {
+      const space = url.searchParams.get('space');
+      if (post) {
+        await this.materialHeld;
+        const bytes = request.postDataBuffer();
+        const name = decodeURIComponent(request.headers()['x-file-name'] ?? '');
+        this.handedIn.push({ name, type: request.headers()['content-type'] ?? '', size: bytes?.length ?? 0, space });
+        if (this.materialRefusal) {
+          const error = this.materialRefusal;
+          this.materialRefusal = null;
+          return route.fulfill({ status: 400, json: { error } });
+        }
+        const kept = space ?? `00000000-0000-4000-8000-${String(this.spaces.size + 1).padStart(12, '0')}`;
+        const held = this.spaces.get(kept) ?? [];
+        let sequence = this.handedIn.length;
+        while (held.some(item => item.ref === `fil-${sequence}`)) sequence++;
+        const item: MaterialItem = {
+          ref: `fil-${sequence}`,
+          kind: 'file',
+          name,
+          size: bytes?.length ?? 0,
+          rows: 1840,
+          columns: 6,
+          expires: '2026-11-04T21:15:00Z',
+        };
+        this.spaces.set(kept, [...held, item]);
+        return json({ space: kept, item });
+      }
+      if (!space || !this.spaces.has(space)) return route.fulfill({ status: 404, json: { error: 'Finns inte.' } });
+      if (request.method() === 'DELETE') {
+        const ref = url.searchParams.get('item') ?? '';
+        this.removedMaterial.push({ space, item: ref });
+        this.spaces.set(
+          space,
+          this.spaces.get(space)!.filter(i => i.ref !== ref),
+        );
+        return route.fulfill({ status: 204, body: '' });
+      }
+      return json(this.materialIn(space));
+    }
+    const materialOf = path.match(/^\/conversations\/([^/]+)\/material$/);
+    if (materialOf && !post) {
+      if (this.materialFails) return route.fulfill({ status: 503, json: { error: FAILED } });
+      const at = decodeURIComponent(materialOf[1]!);
+      const space = this.materialOf.get(at);
+      return json(space ? { material: this.materialIn(space, at) } : {});
+    }
     // What was written under a question's key (WD-L3): the page reads it back after a turn it stopped or lost, as the
     // server's `written` answers it.
     if (path.startsWith('/conversation/turns/') && !post) {
       const turn = this.written.get(decodeURIComponent(path.slice('/conversation/turns/'.length)));
       return json({ written: turn ? asWritten(turn) : null });
+    }
+    // "Uppdatera svaret" (D181): the same question asked again as a turn that only reads. Refused by the server's own rule;
+    // written with `refreshOf` on the question and the answer, the earlier answer untouched; one key is one turn.
+    if (path === '/conversation/refresh' && post) {
+      const body = request.postDataJSON() as RefreshAnswerInput;
+      this.refreshes.push(body);
+      const sse = (events: unknown[]) =>
+        route
+          .fulfill({
+            status: 200,
+            contentType: 'text/event-stream',
+            body: events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''),
+          })
+          .catch(() => undefined);
+      const kept = this.written.get(body.turn);
+      if (kept) return sse([{ type: 'done', response: asWritten(kept) }]);
+      await this.answerHeld;
+      const thread = this.threads.find(t => t.id === body.conversationId);
+      if (!thread || refreshRefusal(thread, body.answerId))
+        return sse([{ type: 'error', message: 'Svaret finns inte i samtalet och kan inte uppdateras.' }]);
+      if (this.refreshFails) return sse([{ type: 'error', message: this.refreshFails }]);
+      const at = thread.messages.findIndex(m => m.id === body.answerId);
+      const n = thread.messages.length;
+      const { access: _access, ...meta } = thread.messages[at]!.meta ?? {};
+      const next: Thread = {
+        ...thread,
+        messages: [
+          ...thread.messages,
+          {
+            id: `u${n}`,
+            role: 'user',
+            body: thread.messages[at - 1]!.body,
+            createdAt: NOW,
+            meta: { turn: body.turn, refreshOf: body.answerId },
+          },
+          {
+            id: `a${n}`,
+            role: 'assistant',
+            body: this.refreshed.body,
+            createdAt: NOW,
+            meta: { ...meta, ...this.refreshed.meta, refreshOf: body.answerId },
+          },
+        ],
+      };
+      const response: ConversationResponse = {
+        conversationId: thread.id,
+        thread: next,
+        shape: 'svar',
+        assistant: 'router',
+        answer: { body: this.refreshed.body, source: 'Personalsystemet', at: NOW },
+        clewActions: [],
+        followUps: [],
+      };
+      this.threads = this.threads.map(t => (t.id === next.id ? next : t));
+      await this.recordTurn(body.turn, response);
+      const step = { id: 'steg-1', capability: 'mock.read', title: 'Läser', source: 'Personalsystemet' };
+      const events = [
+        { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
+        { type: 'text', delta: 'Ett utkast som' },
+        { type: 'text', delta: this.refreshed.body, reset: true },
+      ];
+      if (this.breakAfterWrite) {
+        this.breakAfterWrite = false;
+        return sse(events);
+      }
+      return sse([...events, { type: 'done', response }]);
     }
     // A turn as the server streams it (D36): a read as a step, the answer in two deltas, then the finished turn. Playwright
     // answers in one piece, so the pending turn is what `answerDelay` and `holdAnswer` hold open.
@@ -2457,15 +2782,19 @@ export class MockApi {
             this.threads,
             body.text,
             // Asked in place, a new conversation is one per thing, as the server makes a new one per question asked: by
-            // the thing that stands open where there is one (D136: a person, a unit, one record of a read), else by
-            // what stands open beside it.
+            // the thing that stands open where there is one (D136: a person, a unit, one record of a read, a page that
+            // holds several things), else by what stands open beside it.
             body.conversationId ??
               (body.own && (body.thing || body.beside)
                 ? 'om-' +
                   (body.thing
                     ? [
                         body.thing.kind,
-                        body.thing.kind === 'record' ? body.thing.capability : body.thing.id,
+                        body.thing.kind === 'record'
+                          ? body.thing.capability
+                          : body.thing.kind === 'page'
+                            ? body.thing.page
+                            : body.thing.id,
                         JSON.stringify(body.thing.kind === 'record' ? body.thing.input : ''),
                       ]
                         .join('-')
@@ -2491,10 +2820,75 @@ export class MockApi {
         response.answer = { ...response.answer, body: written.body };
         response.recordDraft = { ...drafted, action: offered };
       }
+      // A tool's start the assistant prepared (D176 item 3): the message keeps it whole, so the conversation read again
+      // has what was filled in as the turn's own answer had it.
+      if (!handed && this.toolStart) {
+        const written = response.thread.messages.at(-1)!;
+        written.body = `Jag har fyllt i ${this.toolStart.name} åt dig. Kontrollera uppgifterna och tryck på Kör.`;
+        written.meta = { ...written.meta, toolStart: structuredClone(this.toolStart) };
+        response.answer = { ...response.answer, body: written.body };
+      }
+      // The working material (D176 item 5): a question sent with a space takes it for its conversation, and keeps the
+      // files handed in for it; an answer that kept a table of a read too long for the model says what it kept.
+      if (!handed && body.material) {
+        const files = (this.spaces.get(body.material) ?? []).filter(i => body.materialRefs?.includes(i.ref));
+        if (!this.materialOf.has(response.conversationId)) this.materialOf.set(response.conversationId, body.material);
+        const asked = [...response.thread.messages].reverse().find(m => m.role === 'user');
+        if (asked && files.length)
+          asked.meta = {
+            ...asked.meta,
+            material: {
+              space: body.material,
+              items: files.map(f => ({ ref: f.ref, kind: f.kind, name: f.name, rows: f.rows })),
+            },
+          };
+      }
+      if (!handed && this.keepTable) {
+        const space =
+          this.materialOf.get(response.conversationId) ??
+          `00000000-0000-4000-8000-${String(this.spaces.size + 1).padStart(12, '0')}`;
+        const table: MaterialItem = {
+          ref: `tabell-${this.spaces.get(space)?.length ?? 0}`,
+          kind: 'table',
+          name: this.keepTable.name,
+          size: 2048,
+          rows: this.keepTable.rows,
+          columns: 4,
+          expires: '2026-11-04T21:15:00Z',
+        };
+        this.spaces.set(space, [...(this.spaces.get(space) ?? []), table]);
+        this.materialOf.set(response.conversationId, space);
+        const written = response.thread.messages.at(-1)!;
+        written.meta = {
+          ...written.meta,
+          material: { space, items: [{ ref: table.ref, kind: 'table', name: table.name, rows: table.rows }] },
+        };
+        this.keepTable = null;
+      }
+      // The answers of other systems' assistants Clew's assistant consulted, kept on its own answer above its words.
+      const consults = handed ? undefined : this.consults;
+      if (consults) withConsults(response, consults.answers, consults.own);
       // The work items the answer names (`MessageMeta.cards`), when a test says which.
       if (!handed && this.answerCards) {
         const written = response.thread.messages.at(-1)!;
         written.meta = { ...written.meta, cards: this.answerCards };
+      }
+      // What the answer read (`MessageMeta.reads`, D122 item 8), when a test says what: the capabilities and the counts,
+      // never what they answered.
+      if (!handed && this.answerReads) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, reads: this.answerReads };
+      }
+      // What the answer rests on with the inputs it was read with (`MessageMeta.evidence`), when a test says what.
+      if (!handed && this.answerEvidence) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, evidence: this.answerEvidence };
+      }
+      // What the next answer carried out alone (`MessageMeta.acts`, D176 item 8), when a test says what.
+      if (!handed && this.answerActs) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, acts: this.answerActs };
+        this.answerActs = undefined;
       }
       // The server keeps the chips a question went with on it (`MessageMeta.chips`): how a page finds the
       // conversation about its thing again. Kept here for a question asked in place.
@@ -2514,14 +2908,46 @@ export class MockApi {
         ? { id: 'steg-1', capability: 'clew.handover', title: 'Frågar HR-assistenten', source: 'Kunskapsbanken' }
         : { id: 'steg-1', capability: 'mock.read', title: 'Läser', source: response.answer.source };
       const half = Math.ceil(response.answer.body.length / 2);
+      // A consulted assistant is a step of its own ("Frågar …"), its answer streamed as it is written and then kept; one
+      // that did not answer is only kept, in Clew's words.
+      const consulting = (consults?.answers ?? []).flatMap((a, k) => {
+        const asked = {
+          id: `fragar-${k}`,
+          capability: 'clew.handover',
+          title: `Frågar ${a.name}`,
+          source: a.source,
+        };
+        const who = { id: a.assistant, name: a.name, source: a.source };
+        const cut = Math.ceil(a.body.length / 2);
+        return [
+          { type: 'step', step: { ...asked, status: 'running' } },
+          ...(a.failed
+            ? []
+            : [
+                { type: 'consult', assistant: who, delta: '' },
+                { type: 'consult', assistant: who, delta: a.body.slice(0, cut) },
+                { type: 'consult', assistant: who, delta: a.body.slice(cut) },
+              ]),
+          { type: 'consulted', answer: a },
+          { type: 'step', step: { ...asked, status: a.failed ? 'error' : 'complete', ms: 1200 } },
+        ];
+      });
       const events = [
         ...(handed
           ? [{ type: 'handed', assistant: { id: 'kunskap:hr', name: 'HR-assistenten', source: 'Kunskapsbanken' } }]
           : []),
-        { type: 'step', step: { ...step, status: 'running' } },
-        { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
-        { type: 'text', delta: response.answer.body.slice(0, half) },
-        { type: 'text', delta: response.answer.body.slice(half) },
+        ...(consults
+          ? consulting
+          : [
+              { type: 'step', step: { ...step, status: 'running' } },
+              { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
+            ]),
+        ...(response.answer.body
+          ? [
+              { type: 'text', delta: response.answer.body.slice(0, half) },
+              { type: 'text', delta: response.answer.body.slice(half) },
+            ]
+          : []),
         { type: 'done', response },
       ];
       // The turn is committed before its last event is sent; a connection lost in between loses only `done`.

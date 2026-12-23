@@ -285,7 +285,7 @@ test('the phone bar holds the name, the search, the bell and the person, and "Me
   await expect(drawer).toBeVisible();
   // Every page of Clew's, in the row's order, the one that is the page marked; a manager has Personal and Läget.
   const pages = drawer.getByRole('group', { name: 'Mina sidor' }).getByRole('link');
-  await expect(pages).toHaveText([/^Start$/, /^Att göra/, /^Kalender$/, /^Personal$/, /^Läget$/, /^Samtal$/]);
+  await expect(pages).toHaveText([/^Start$/, /^Att göra/, /^Kalender$/, /^Personal$/, /^Läget$/, /^Min AI$/]);
   await expect(drawer.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('aria-current', 'page');
   // How much needs the person is said with the page's name.
   await expect(drawer.getByRole('link', { name: /^Att göra/ })).toHaveAccessibleName(/^Att göra\s*7\s*behöver dig$/);
@@ -620,7 +620,7 @@ test.describe('the pages under the band', () => {
       nav.getByRole('link', { name: 'Kalender', exact: true }),
       nav.getByRole('link', { name: 'Personal', exact: true }),
       nav.getByRole('link', { name: 'Läget', exact: true }),
-      nav.getByRole('link', { name: 'Samtal', exact: true }),
+      nav.getByRole('link', { name: 'Min AI', exact: true }),
     ];
     await expect(nav.getByRole('link')).toHaveCount(rows.length);
     for (const row of rows) await expect(row).toBeVisible();
@@ -646,7 +646,7 @@ test.describe('the pages under the band', () => {
     await page.setViewportSize({ width: 768, height: 800 });
     await open(page, '/');
     const nav = pagesNav(page);
-    for (const name of ['Start', 'Kalender', 'Personal', 'Läget', 'Samtal', 'Administration'])
+    for (const name of ['Start', 'Kalender', 'Personal', 'Läget', 'Min AI', 'Administration'])
       await expect(nav.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 });
     expect(await reflowProblems(page, page.getByRole('banner'))).toEqual([]);
   });

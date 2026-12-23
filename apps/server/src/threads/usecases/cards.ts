@@ -25,6 +25,7 @@ import {
   executionPending,
 } from '@clew/contracts';
 import {
+  answerCopy,
   CONVERSATION_PAGE,
   cursorOf,
   cursorText,
@@ -183,7 +184,12 @@ export function threadUsecases(deps: ThreadDeps) {
         waitingOn: d.waitingOn ?? null,
         ...(d.handOn ? { handOn: d.handOn } : {}),
         deadline: d.deadline ?? null,
-        trigger: { reason: d.reason, source: registry.connector(d.connector)?.source ?? d.connector, at },
+        trigger: {
+          reason: d.reason,
+          source: registry.connector(d.connector)?.source ?? d.connector,
+          at,
+          sourceRaisedAt: at,
+        },
         createdAt: at,
         updatedAt: at,
       });
@@ -611,23 +617,7 @@ export function threadUsecases(deps: ThreadDeps) {
       if (!ok) return false;
       // The card's copy of the answer keeps whom it is about and what it was read from (D150, D122 item 4): the reads,
       // the systems and the items of the answer, so the copy is closed to a model when the answer would be.
-      const read = [
-        ...(message.meta?.reads ?? []).map(r => r.capability),
-        ...(message.meta?.toolCalls ?? []).map(c => c.capability),
-        ...(message.meta?.view ? [message.meta.view.capability] : []),
-        ...(message.meta?.basis?.capabilities ?? []),
-      ];
-      const basis = {
-        ...(message.meta?.basis?.items?.length ? { items: message.meta.basis.items } : {}),
-        ...(message.meta?.basis?.connectors?.length ? { connectors: message.meta.basis.connectors } : {}),
-        ...(read.length ? { capabilities: [...new Set(read)].slice(-100) } : {}),
-      };
-      await tx.addMessage(id, {
-        role: 'assistant',
-        body: message.body,
-        at,
-        meta: { access: message.meta?.access, ...(Object.keys(basis).length ? { basis } : {}) },
-      });
+      await tx.addMessage(id, { role: 'assistant', body: message.body, at, meta: answerCopy(message.meta) });
       await tx.writeAudit({
         actor: 'person:' + persona.id,
         action: 'thread.fromAnswer',

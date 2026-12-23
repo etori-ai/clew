@@ -60,6 +60,9 @@
                 "person": {
                   "type": "string"
                 },
+                "name": {
+                  "type": "string"
+                },
                 "start": {
                   "type": "string"
                 },
@@ -74,8 +77,7 @@
                 }
               },
               "required": [
-                "ref",
-                "person",
+                "name",
                 "start",
                 "end",
                 "ward",
@@ -93,8 +95,12 @@
       },
       "view": {
         "kind": "table",
-        "title": "person",
+        "title": "name",
         "ref": "ref",
+        "subject": {
+          "entity": "person",
+          "key": "person"
+        },
         "modelReads": "summary",
         "noun": {
           "one": "pass",
@@ -103,7 +109,7 @@
         "empty": "Inga schemarader i dag.",
         "fields": [
           {
-            "key": "person",
+            "key": "name",
             "label": "Medarbetare"
           },
           {

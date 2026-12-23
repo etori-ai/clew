@@ -3,6 +3,7 @@ import { displayDate } from '@clew/calendar/dates';
 import { REVIEW_KEYS } from './review-address';
 import { TALK_PARAM } from './talk-address';
 import { DIALOGUE_PARAM } from './dialogue-address';
+import { conversationRouteId } from './min-ai-address';
 
 /**
  * One page per thing (D126 rule 1): a work item, a record, a person each have their own page, and nothing opens over
@@ -61,8 +62,11 @@ const without = (search: URLSearchParams | string, keys: readonly string[]) => {
   return q;
 };
 
-/** The conversation's page, the one page besides Att göra that still holds a thing beside it (D126 rule 2). */
-export const besideConversation = (pathname: string): boolean => pathname.startsWith('/conversations/');
+/**
+ * The conversation's page, the one page besides Att göra that still holds a thing beside it (D126 rule 2); not Min AI's
+ * own pages under the same path (`min-ai-address.ts`).
+ */
+export const besideConversation = (pathname: string): boolean => conversationRouteId(pathname) !== null;
 /**
  * This page as the way back from a thing's page: its own address with nothing of the panel, nothing over it and never
  * a `from` of its own (the same rule as `wayBack` in `person-address.ts`, which this file cannot import).

@@ -1,5 +1,6 @@
 import { type AuthenticatedContext, executionPending } from '@clew/contracts';
 import type { ScanObservation, ThreadDraft } from '@clew/connectors';
+import type { ThreadTx } from '../model';
 import {
   PRESENCE_MS,
   projectionVersion,
@@ -13,7 +14,7 @@ import { keyedDrafts } from './keys';
 import { cancelPersonalTimers } from './reminders';
 
 /** A source that resolves or replaces a card also ends its hand-off, snooze and personal reminder in this transaction. */
-export async function closeSourceCard(tx: RefreshTx, threadId: string, at: string) {
+export async function closeSourceCard(tx: ThreadTx, threadId: string, at: string) {
   await tx.updateThread(threadId, {
     state: 'handled',
     handledAt: at,
@@ -259,7 +260,7 @@ export function refreshUsecases({
               waitingOn: d.waitingOn ?? null,
               ...(d.handOn ? { handOn: d.handOn } : {}),
               deadline: d.deadline ?? null,
-              trigger: { reason: d.reason, source: system(job.connector), at },
+              trigger: { reason: d.reason, source: system(job.connector), at, sourceRaisedAt: at },
               createdAt: at,
               updatedAt: at,
             }))
@@ -324,7 +325,12 @@ export function refreshUsecases({
                     state: 'open',
                     handledAt: null,
                     snoozedUntil: null,
-                    trigger: { reason: 'Källan har ändrat uppgiften. ' + d.reason, source: thread.trigger.source, at },
+                    trigger: {
+                      reason: 'Källan har ändrat uppgiften. ' + d.reason,
+                      source: thread.trigger.source,
+                      at,
+                      sourceRaisedAt: at,
+                    },
                   }
                 : {}),
             });

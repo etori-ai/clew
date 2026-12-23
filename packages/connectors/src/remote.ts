@@ -9,6 +9,8 @@ import {
 import {
   CapabilityError,
   InstallationReadError,
+  ToolAnswerRefusedError,
+  ToolRunError,
   actorOf,
   installationReadText,
   type Actor,
@@ -33,10 +35,30 @@ import {
   SETTINGS_ROUTE,
   ScanResponseSchema,
   SettingsResponseSchema,
+  TOOLS_FILES_ROUTE,
+  TOOLS_RELEASE_ROUTE,
+  TOOLS_RUN_ROUTE,
+  TOOLS_STATE_ROUTE,
+  WORKBENCH_PUT_MS,
+  WORKBENCH_PUT_ROUTE,
+  WORKBENCH_RELEASE_ROUTE,
   type ConnectorManifest,
   type ProtocolErrorCode,
   type SettingsRequest,
 } from './protocol';
+import {
+  TOOL_CALL_MS,
+  TOOL_FILE_CALL_MS,
+  ToolFileAnswerSchema,
+  ToolRefusalSchema,
+  ToolRunRefSchema,
+  toolRunAnswerProblem,
+  type ToolRunAnswer,
+  type ToolRunState,
+  type ToolFileClaim,
+} from '@clew/contracts/tools';
+import type { WorkbenchPutClaim } from '@clew/contracts/workbench';
+import { workbenchReads } from './validation';
 
 /**
  * The transport adapter for a connector that runs as its own service (D21). Turns a manifest into a `Connector`
@@ -73,6 +95,11 @@ export interface RemoteTransport {
   /** For a question to a source's assistant: the longest silence and the longest whole answer; `ASK_IDLE_MS` and `ASK_TOTAL_MS` unless a test says otherwise. */
   askIdleMs?: number;
   askTotalMs?: number;
+  /** For a tool's run (D179): how long a start, a state and a release, and a file, may take; `TOOL_CALL_MS` and `TOOL_FILE_CALL_MS` unless a test says otherwise. */
+  toolCallMs?: number;
+  toolFileMs?: number;
+  /** For the workbench (D176 item 5): how long a put may take; `WORKBENCH_PUT_MS` unless a test says otherwise. A release takes `toolCallMs`. */
+  workbenchPutMs?: number;
 }
 /**
  * What an assertion is bound to (D117): `path`, the route the request is posted to as the connector serves it (the
@@ -85,15 +112,30 @@ export interface RemoteTransport {
  */
 export interface AssertionBinding {
   path: string;
-  body: string;
+  /**
+   * The exact body: the JSON text, or the bytes on `POST /clew/tools/files` (a file's, D179 item 11) and on
+   * `POST /clew/workbench/put` (an item's, D176 item 5).
+   */
+  body: string | Uint8Array;
   /** The operation id the request carries in `X-Clew-Operation-Id`, when it carries one. */
   operationId?: string;
   /**
    * `false`: the assertion carries no callback grant, whatever the connector's `uses` say. A question to a source's
    * assistant, and the read that lists the assistants, are sent so: only the person's text leaves Clew, and nothing is
-   * read back while it is answered (D125 item 4, D144).
+   * read back while it is answered (D125 item 4, D144). So are the tools profile's reads and a run's routes (D179),
+   * and the workbench's reads and routes (D176 item 5).
    */
   callback?: false;
+  /**
+   * On `POST /clew/tools/files` only: the `file` claim, naming the tool, the slot, the file's name and its media type,
+   * which the connector takes from the assertion and nowhere else (D179 item 11).
+   */
+  file?: ToolFileClaim;
+  /**
+   * On `POST /clew/workbench/put` only: the `material` claim, naming the space, the kind, the name and the media type
+   * of the item whose bytes are the body, which the connector takes from the assertion and nowhere else (D176 item 5).
+   */
+  material?: WorkbenchPutClaim;
 }
 /** The settings Clew holds for one connector (D167), as the transport hands them over. */
 export interface TransportSettings {
@@ -578,6 +620,83 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
     ...given,
     assert: (actor, chain, binding) => given.assert(published(actor), chain, binding),
   };
+  /** The reads whose assertion carries no callback grant, whatever `uses` says (D144, D179 item 2, D176 item 5). */
+  const uncalled = new Set<string>([
+    ...(manifest.assistants ? [manifest.assistants.list] : []),
+    ...(manifest.tools ? [manifest.tools.list, manifest.tools.describe, manifest.tools.result] : []),
+    ...(manifest.workbench ? workbenchReads(manifest.workbench) : []),
+  ]);
+  /**
+   * One request of a tool's run (D179 items 6, 7 and 11) or of the workbench (D176 item 5), as the person: JSON, or
+   * bytes on the files route and on a put, sent once and bound by the assertion to the route, the exact body, the
+   * operation id of a start, the `file` claim of a file and the `material` claim of a put, with no callback grant, and
+   * the person's own token when the manifest delegates. Answers the parsed JSON of a success, or nothing when `empty`
+   * (a release reads no body). A refusal keeps the protocol's code as its status bears it out (`failWith`'s rule), and
+   * a start's or a file's `invalid` the fields it names (`ToolRunError`). Nothing of the request or the answer is
+   * logged, traced or kept here: the route's path names no value, and neither does any error this throws but the
+   * connector's own Swedish words for the person.
+   */
+  const profileCall = async (
+    path: string,
+    actor: Actor,
+    body: string | Uint8Array,
+    clew: Clew,
+    options: {
+      operationId?: string;
+      file?: ToolFileClaim;
+      material?: WorkbenchPutClaim;
+      timeoutMs: number;
+      empty?: true;
+    },
+  ): Promise<unknown> => {
+    const token = await delegated(manifest, clew, source);
+    let response: Response;
+    try {
+      const authorization =
+        'Bearer ' +
+        (await transport.assert(actor, clew.chain, {
+          path,
+          body,
+          callback: false,
+          ...(options.operationId ? { operationId: options.operationId } : {}),
+          ...(options.file ? { file: options.file } : {}),
+          ...(options.material ? { material: options.material } : {}),
+        }));
+      response = await (transport.fetch ?? fetch)(transport.url + path, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'content-type': typeof body === 'string' ? 'application/json' : 'application/octet-stream',
+          accept: 'application/json',
+          authorization,
+          ...(options.operationId ? { 'x-clew-operation-id': options.operationId } : {}),
+          ...(transport.key ? { 'x-clew-connector-key': transport.key } : {}),
+          ...(token ? { [DELEGATED_TOKEN_HEADER]: token } : {}),
+        },
+        body: typeof body === 'string' ? body : new Uint8Array(body),
+        signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs), ...(clew.signal ? [clew.signal] : [])]),
+      });
+    } catch {
+      throw unavailable(source);
+    }
+    if (options.empty && response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    let json: unknown;
+    try {
+      json = await boundedJson(response, MAX_ANSWER_BYTES);
+    } catch {
+      throw unavailable(source);
+    }
+    if (response.ok) return json;
+    if (response.status >= 500) throw unavailable(source);
+    if (Value.Check(ToolRefusalSchema, json) && json.error.code === 'invalid' && json.error.fields)
+      throw new ToolRunError(json.error.message, 'invalid', json.error.fields);
+    failWith(json, response.status, source);
+  };
+  /** An answer of a run's route out of the profile's shape: the source failing, and never passed on (D179). */
+  const unverified = () => new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
   const capabilities: Capability<any, any>[] = manifest.capabilities.map(c => ({
     name: c.name,
     kind: c.kind,
@@ -599,6 +718,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
     ...(c.unit ? { unit: c.unit } : {}),
     ...(c.asks ? { asks: c.asks } : {}),
     ...(c.effect ? { effect: c.effect } : {}),
+    ...(c.undo ? { undo: { capability: c.undo.capability, minutes: c.undo.minutes } } : {}),
     run: async (actor, input, clew) => {
       const { status, json } = await post(
         transport,
@@ -611,8 +731,9 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
         clew.chain,
         clew.operationId,
         clew.signal,
-        // The assistants listing is read before and while a question is answered: it reads nothing back (D125 item 4, D144).
-        c.name === manifest.assistants?.list ? false : undefined,
+        // The assistants listing is read before and while a question is answered: it reads nothing back (D125 item 4,
+        // D144). Nor do the tools profile's reads (D179 item 2).
+        uncalled.has(c.name) ? false : undefined,
       );
       if (status >= 500 || !Value.Check(CallResponseSchema, json)) throw unavailable(source);
       if ('error' in json) failWith(json, status, source);
@@ -758,6 +879,86 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               }
             },
           },
+        }
+      : {}),
+    ...(manifest.tools
+      ? {
+          // The tools profile (D179): the three reads are capabilities above; a run's routes are these, each checked
+          // against the profile's shape before anything is handed on.
+          tools: {
+            list: manifest.tools.list,
+            describe: manifest.tools.describe,
+            result: manifest.tools.result,
+            start: async (actor: Actor, run, operationId, clew) => {
+              const answer = await profileCall(
+                TOOLS_RUN_ROUTE,
+                actor,
+                JSON.stringify({ actor: published(actor), run }),
+                clew,
+                { operationId, timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
+              );
+              // Its progress too (D179, amended 2026-12-03): only beside `running`, and no more steps done than it has.
+              const problem = toolRunAnswerProblem('start', answer);
+              if (problem) {
+                // An answer out of shape that still names a run: the source has started it, so its reference goes
+                // with the refusal and the run can be released. Nothing else of the answer does.
+                const named = (answer as { run?: unknown } | null)?.run;
+                throw new ToolAnswerRefusedError(Value.Check(ToolRunRefSchema, named) ? named : undefined, problem);
+              }
+              return answer as ToolRunAnswer;
+            },
+            state: async (actor: Actor, run, clew) => {
+              const answer = await profileCall(
+                TOOLS_STATE_ROUTE,
+                actor,
+                JSON.stringify({ actor: published(actor), run }),
+                clew,
+                { timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
+              );
+              const problem = toolRunAnswerProblem('state', answer);
+              if (problem) throw new ToolAnswerRefusedError(run, problem);
+              return answer as ToolRunState;
+            },
+            release: async (actor: Actor, run, clew) => {
+              await profileCall(TOOLS_RELEASE_ROUTE, actor, JSON.stringify({ actor: published(actor), run }), clew, {
+                timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS,
+                empty: true,
+              });
+            },
+            file: async (actor: Actor, claim, bytes, clew) => {
+              const answer = await profileCall(TOOLS_FILES_ROUTE, actor, bytes, clew, {
+                file: claim,
+                timeoutMs: transport.toolFileMs ?? TOOL_FILE_CALL_MS,
+              });
+              if (!Value.Check(ToolFileAnswerSchema, answer)) throw unverified();
+              return answer.file;
+            },
+          } satisfies NonNullable<Connector['tools']>,
+        }
+      : {}),
+    ...(manifest.workbench
+      ? {
+          // The workbench profile (D176 item 5): the five reads are capabilities above; a put and a release are these.
+          // What a put answers goes back as the source answered it: the registry checks it against the profile and
+          // against the bytes it sent, and reports one out of shape.
+          workbench: {
+            material: manifest.workbench.material,
+            inspect: manifest.workbench.inspect,
+            query: manifest.workbench.query,
+            bars: manifest.workbench.bars,
+            lines: manifest.workbench.lines,
+            put: (actor: Actor, claim, bytes, clew) =>
+              profileCall(WORKBENCH_PUT_ROUTE, actor, bytes, clew, {
+                material: claim,
+                timeoutMs: transport.workbenchPutMs ?? WORKBENCH_PUT_MS,
+              }),
+            release: async (actor: Actor, release, clew) => {
+              await profileCall(WORKBENCH_RELEASE_ROUTE, actor, JSON.stringify(release), clew, {
+                timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS,
+                empty: true,
+              });
+            },
+          } satisfies NonNullable<Connector['workbench']>,
         }
       : {}),
     uses: manifest.uses ?? [],

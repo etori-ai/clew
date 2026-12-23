@@ -16,6 +16,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import '@clew/ui/styles.css';
 import { createQueryClient } from './query-client';
 import { changeNotices } from './thread-cache';
+import { entrancesMoved } from './entrance-keeper';
 import {
   LinkProvider,
   Providers,
@@ -29,7 +30,7 @@ import {
   type SessionShape,
 } from '@clew/ui';
 import type { Capability, RelationGrant, SessionUser, SiteHeaderView } from '@clew/contracts';
-import { HeldCapabilities, HeldRelations, capabilitiesOf, relationsOf } from './capabilities';
+import { HeldCapabilities, HeldRelations, KeepsEntrance, capabilitiesOf, relationsOf } from './capabilities';
 import { FirstLoad } from './components/shell/first-load';
 import { StartPage } from './pages/start';
 import { TodoPage } from './pages/todo';
@@ -42,6 +43,10 @@ import { forgetShown } from './conversation-shown';
 import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
+import { SourceToolPage } from './pages/source-tool';
+import { EntrancePage } from './pages/entrance';
+import { EntrancesPage } from './pages/entrances';
+import { EntrancePagePage } from './pages/entrance-page';
 import { NewsPage } from './pages/news';
 import { LoginPage } from './pages/login';
 import { ManifestReferencePage } from './pages/protocol';
@@ -59,9 +64,16 @@ import { PersonPage } from './pages/person';
 import { UnitPage } from './pages/unit';
 import { UnitsPage } from './pages/units';
 import { ConversationsPage } from './pages/conversations';
+import { MinAiTasksPage } from './pages/min-ai-tasks';
+import { MinAiActivityPage } from './pages/min-ai-activity';
+import { MinAiMemoryPage } from './pages/min-ai-memory';
 import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
 import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
+import { AdminEntrancesPage } from './pages/admin/entrances';
+import { AdminEntranceNewPage } from './pages/admin/entrance-new';
+import { AdminEntranceFormerPage, AdminEntrancePage } from './pages/admin/entrance';
+import { AdminEntrancePageEditor } from './pages/admin/entrance-page';
 import { AdminAppearancePage } from './pages/admin/appearance';
 import { AdminCompetencePage } from './pages/admin/competence';
 import { AdminCompetenceSourcesPage } from './pages/admin/competence-sources';
@@ -79,12 +91,21 @@ type Shell = {
   session: BrowserSession;
   user: SessionUser;
   admin: boolean;
+  /** D178 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
+  keepsEntrance: boolean;
   capabilities: Capability[];
   /** D121: the relations to people held by grant: whether Kompetens offers its search. Never an admin flag. */
   relations: RelationGrant[];
 };
 /** `GET /api/auth/session` as the server answers it; `readSession` has checked the session's own part. */
-type SessionData = SessionShape & { user: SessionUser; admin?: unknown; capabilities?: unknown; relations?: unknown };
+type SessionData = SessionShape & {
+  user: SessionUser;
+  admin?: unknown;
+  capabilities?: unknown;
+  relations?: unknown;
+  /** Read as optional: a server from before it says nothing, and the person then keeps no entrance as far as the shell knows. */
+  keepsEntrance?: unknown;
+};
 const shellOf = (data: SessionData): Shell => ({
   session: {
     csrfToken: data.csrfToken,
@@ -94,6 +115,7 @@ const shellOf = (data: SessionData): Shell => ({
   },
   user: data.user,
   admin: data.admin === true,
+  keepsEntrance: data.keepsEntrance === true || capabilitiesOf(data.capabilities).includes('admin.entrances'),
   capabilities: capabilitiesOf(data.capabilities),
   relations: relationsOf(data.relations),
 });
@@ -216,6 +238,18 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
       failures = 0;
     // A notice that arrives while the person's own request is on its way waits for its answer (D64).
     const notices = changeNotices(client);
+    // The revision the stream said last, on this connection or the one before.
+    let heard: string | undefined;
+    const keepsAgain = async () => {
+      const answer = await readSession<SessionData>();
+      if (stopped || answer.state !== 'signed-in') return;
+      const keepsEntrance = shellOf(answer.session).keepsEntrance;
+      setShell(current =>
+        typeof current === 'object' && current.keepsEntrance !== keepsEntrance
+          ? { ...current, keepsEntrance }
+          : current,
+      );
+    };
     const connect = () => {
       window.clearTimeout(retry);
       source?.close();
@@ -250,8 +284,15 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         if (typeof change.policy !== 'string' || typeof change.revision !== 'string') return;
         const revoked = policy.current !== undefined && policy.current !== change.policy;
         policy.current = change.policy;
+        const entrances = entrancesMoved(heard, change.revision);
+        heard = change.revision;
         if (revoked) readAgain();
-        else notices.arrived(change.revision);
+        else {
+          notices.arrived(change.revision);
+          // Whether the person keeps an entrance is the session's to say (D178 item 6), and it moves with the
+          // entrances' counter, not with the policy: the session is read again for it alone, and nothing else is.
+          if (entrances) void keepsAgain();
+        }
       };
     };
     const reconnect = () => {
@@ -313,7 +354,9 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         {/* One conversation for the whole session's pages (D50): asked on Hem, it is still there when the transcript takes the column, and no other page has a box of its own (D126 rule 5). */}
         <ConversationProvider>
           <HeldCapabilities.Provider value={shell.capabilities}>
-            <HeldRelations.Provider value={shell.relations}>{children(shell)}</HeldRelations.Provider>
+            <KeepsEntrance.Provider value={shell.keepsEntrance}>
+              <HeldRelations.Provider value={shell.relations}>{children(shell)}</HeldRelations.Provider>
+            </KeepsEntrance.Provider>
           </HeldCapabilities.Provider>
         </ConversationProvider>
         {Devtools && (
@@ -338,11 +381,13 @@ const RouterLink = forwardRef<
 /**
  * Routes (D34, D50, D112): `/` is Hem, the box under one heading with what needs the person and the day under it;
  * `/conversations/:id` a conversation in the same column (`/conversations/new` while a question asked on another page
- * is being answered). `/todo` is Att göra, the queue, with the pile as `tab`, the system as `area` and the chosen work item as `item` (`work-items.ts`); Hem's addresses from before it (`/?card=`, `/?tab=`,
+ * is being answered). `/conversations` is Min AI (D176 item 10) with its pages `/conversations/tasks`, `/activity` and
+ * `/memory` (`min-ai-address.ts`).
+ * `/todo` is Att göra, the queue, with the pile as `tab`, the system as `area` and the chosen work item as `item` (`work-items.ts`); Hem's addresses from before it (`/?card=`, `/?tab=`,
  * `/?area=`) lead there. What the panel holds is in the query of whichever page it is beside (`panel-address.ts`).
  * `/items/:threadId` is a work item as a page (D112 item 4), with `from` as the way back; for an item reviewed one row
  * at a time it is the review too, with the step as `step` (D142, `review-address.ts`). `/calendar` and `/tools/:capability` are the tools, each a page of its own in the same shell
- * (D42). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
+ * (D42), and `/tools/:connector/:tool` a tool of a connected system (D179). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
  * `/cards/:threadId/review` and `/items/:threadId/review` lead to the item's page at the step they named; `/cards/:threadId` leads to the item's page.
  */
 function App() {
@@ -352,6 +397,10 @@ function App() {
   // Administration (D23): the entry point shows only to an administrator, and every call is checked again on the server.
   const admin = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
+  );
+  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D178 item 6).
+  const keeper = (page: (shell: Shell) => React.ReactNode) => (
+    <Protected>{shell => (shell.admin || shell.keepsEntrance ? page(shell) : <NotAdmin />)}</Protected>
   );
   return (
     <Routes>
@@ -392,6 +441,27 @@ function App() {
             )}
           </Protected>
         }
+      />
+      {/* A tool of a connected system (D179): its own page, drawn from its declaration; `from` is the way back. A view's
+          page above has one segment, a capability's name with its dot, so the two never meet. */}
+      <Route
+        path="/tools/:connector/:tool"
+        element={<Protected>{shell => <SourceToolPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* Ingångar: every published entrance, for everyone signed in (2026-12-05), those not theirs named only. */}
+      <Route
+        path="/entrances"
+        element={<Protected>{shell => <EntrancesPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* An audience entrance (D178 item 8): a board as Start is, at its address name; `view` is the view shown. */}
+      <Route
+        path="/entrances/:slug"
+        element={<Protected>{shell => <EntrancePage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* A guidance page (D178 item 8): a page of its own under its entrance, at its address name inside it. */}
+      <Route
+        path="/entrances/:slug/:page"
+        element={<Protected>{shell => <EntrancePagePage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       {/* Alla verktyg (D126 rule 7): every tool the person may open, where the rail's first few end. */}
       <Route
@@ -451,8 +521,48 @@ function App() {
       />
       <Route
         path="/admin"
-        element={admin(shell => (
+        element={keeper(shell => (
           <AdminIndexPage user={shell.user} />
+        ))}
+      />
+      {/* Ingångar (D178): the entrances, and the workspace one entrance is edited in (D169). */}
+      <Route
+        path="/admin/entrances"
+        element={keeper(shell => (
+          <AdminEntrancesPage user={shell.user} />
+        ))}
+      />
+      {/* Making an entrance (board 7), a page of its own; `new` is no entrance's address. */}
+      <Route
+        path="/admin/entrances/new"
+        element={keeper(shell => (
+          <AdminEntranceNewPage user={shell.user} />
+        ))}
+      />
+      <Route
+        path="/admin/entrances/:slug"
+        element={keeper(shell => (
+          <AdminEntrancePage user={shell.user} />
+        ))}
+      />
+      {/* Addresses from before the workspace (D169): they lead to it; `/add` with a page's cards is still a page. */}
+      <Route
+        path="/admin/entrances/:slug/settings"
+        element={keeper(shell => (
+          <AdminEntranceFormerPage user={shell.user} kind="settings" />
+        ))}
+      />
+      <Route
+        path="/admin/entrances/:slug/add"
+        element={keeper(shell => (
+          <AdminEntranceFormerPage user={shell.user} kind="add" />
+        ))}
+      />
+      {/* A guidance page's editor (D178 step 2), on Astryx's `editor` template. */}
+      <Route
+        path="/admin/entrances/:slug/pages/:page"
+        element={keeper(shell => (
+          <AdminEntrancePageEditor user={shell.user} />
         ))}
       />
       <Route
@@ -563,10 +673,23 @@ function App() {
       {/* What was a card is a work item (D112 item 4): its address leads to the item's page. */}
       <Route path="/cards/:threadId" element={<Protected>{() => <LegacyItem />}</Protected>} />
       <Route path="/" element={start} />
-      {/* Alla samtal (D126 rule 7): every conversation, where the rail's three latest end. */}
+      {/* Alla samtal (D126 rule 7): every conversation; Min AI's first page (D176 item 10). */}
       <Route
         path="/conversations"
         element={<Protected>{shell => <ConversationsPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* Min AI's other pages (D176 items 9 and 10): static, so they rank before a conversation's own address below. */}
+      <Route
+        path="/conversations/tasks"
+        element={<Protected>{shell => <MinAiTasksPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      <Route
+        path="/conversations/activity"
+        element={<Protected>{shell => <MinAiActivityPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      <Route
+        path="/conversations/memory"
+        element={<Protected>{shell => <MinAiMemoryPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       <Route path="/conversations/:conversationId" element={start} />
       {/* Signed in first, so a link followed before signing in still lands in the review afterwards. */}

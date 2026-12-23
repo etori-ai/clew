@@ -57,6 +57,55 @@
       "when": 1796984001170,
       "tag": "0007_year_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797185061544,
+      "tag": "0008_audience_entrances",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797185363244,
+      "tag": "0009_entrance_stars",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797185510039,
+      "tag": "0010_assistant_own_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797185511039,
+      "tag": "0011_assistant_standing_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797252578441,
+      "tag": "0012_assistant_mandates",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797253010918,
+      "tag": "0013_assistant_task_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797851791047,
+      "tag": "0014_assistant_mandate_item",
+      "breakpoints": true
     }
   ]
 }

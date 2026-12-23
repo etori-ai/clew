@@ -199,12 +199,20 @@
           {
             "key": "forecast",
             "label": "Prognos",
-            "format": "number"
+            "format": "number",
+            "unit": {
+              "one": "kr",
+              "other": "kr"
+            }
           },
           {
             "key": "budget",
             "label": "Budget",
-            "format": "number"
+            "format": "number",
+            "unit": {
+              "one": "kr",
+              "other": "kr"
+            }
           },
           {
             "key": "driver",
@@ -404,7 +412,7 @@
     {
       "name": "finance.metrics",
       "title": "Budget i siffror",
-      "description": "Budget i siffror",
+      "description": "Hur budgeten står för chefens kostnadsställe: årets budget, prognosen och avvikelsen i kronor, om prognosen är över eller under budget och den största orsaken.",
       "kind": "read",
       "model": true,
       "scope": {

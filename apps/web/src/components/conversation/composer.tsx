@@ -13,6 +13,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   HStack,
+  Text,
   Token,
   TypeaheadItem,
   VisuallyHidden,
@@ -23,17 +24,17 @@ import {
   type SearchableItem,
 } from '@clew/ui';
 import { api } from '../../api';
-import { assistantQuery } from '../../queries';
+import { assistantQuery, materialOfferQuery } from '../../queries';
 import { keys } from '../../query-keys';
 import { errorMessage } from '../../query-policy';
 import { tokenValue, useClaimBox, useConversation, type AskFrom, type ChipRef } from './conversation-context';
 import { useObjectMark } from '../../marks';
+import { MaterialHandIn, MaterialSection, drawerLabel, materialCount, materialShown } from './material';
 
 /**
  * The model choice (D24), in the composer's footer slot that Astryx keeps for a model selector: the person's models
- * with what each is good for. It is there whenever one of Clew's models answers, also when there is only one, so the
- * box always says which model the next question goes to (D36); without a model the router answers and there is nothing
- * to choose. Choosing saves their own preference on the server, which resolves the model on every question; the toast
+ * with what each is good for. It is there only where there is more than one to choose from (review 2026-12-18): with one
+ * the active choice stands and nothing is offered, and each answer still names the model that wrote it. Choosing saves their own preference on the server, which resolves the model on every question; the toast
  * says which one the next question uses.
  */
 function ModelMenu({ isDisabled }: { isDisabled: boolean }) {
@@ -52,7 +53,7 @@ function ModelMenu({ isDisabled }: { isDisabled: boolean }) {
     onError: e =>
       toast({ body: errorMessage(e, 'Modellen kunde inte väljas.'), isAutoHide: false, uniqueID: 'model-choice' }),
   });
-  if (!status?.current) return null;
+  if (!status?.current || status.choices.length < 2) return null;
   const current = status.current;
   return (
     <DropdownMenu
@@ -231,13 +232,46 @@ export function Composer({
   // held back through the input's own key seam). Acting on a card's verbs still rests the whole box. While the panel's
   // question starts the conversation (WD-L5) the box waits the same way, its send button resting, and its warning says
   // why; what is typed stays.
-  const holds = !!talk.pending || !!talk.waiting;
+  // Working material (D176 item 5) is handed in on Ny fråga and in a conversation's own box; Hem's line and the box
+  // beside a page take no files. Without an offer nothing about files is drawn. A file on its way holds the question
+  // the same way, so it goes with the file.
+  const takesFiles = place === 'landing' || place === 'conversation';
+  useQuery({ ...materialOfferQuery, enabled: takesFiles });
+  const material = talk.material;
+  const files = takesFiles && !!material.offer;
+  // Files handed in for a question not sent belong to this box: leaving it lets them go (they expire at the workbench),
+  // so no other box's question takes them along. A question already sent keeps its own.
+  const dropMaterial = material.drop;
+  useEffect(() => (takesFiles ? dropMaterial : undefined), [takesFiles, dropMaterial]);
+  const sending = files && !!material.sending;
+  const filesShown = files && materialShown(material);
+  // The drawer opens and closes at the person's press, and opens when they hand in a file. With working material in it,
+  // it also folds to its one line when the question is sent, and is drawn folded in a conversation that already has
+  // material (product owner, 2026-12-13: open, it took the room the answer needs); with chips alone nothing but the
+  // person moves it. What was last set is kept with the conversation it was set in, so another one starts from its own.
+  const conversationId = talk.conversation?.id ?? null;
+  const [drawer, setDrawer] = useState<{ of: string | null; collapsed: boolean } | null>(null);
+  const collapsed =
+    drawer && drawer.of === conversationId
+      ? drawer.collapsed
+      : filesShown && place === 'conversation' && !!conversationId;
+  const setCollapsed = (to: boolean) => setDrawer({ of: conversationId, collapsed: to });
+  const chipCount = pane ? 0 : talk.chips.length;
+  const count = chipCount + (files ? materialCount(material) : 0);
+  const handIn = async (dropped: File[]) => {
+    for (const file of dropped) if (!(await material.handIn(file))) return;
+    setCollapsed(false);
+  };
+  const holds = !!talk.pending || !!talk.waiting || sending;
   const waits = !!talk.waiting && !talk.pending;
   return (
     <ChatComposer
       value={talk.value}
       onChange={talk.setValue}
-      onSubmit={text => void talk.submit(text, from, about, thing)}
+      onSubmit={text => {
+        if (filesShown) setCollapsed(true);
+        void talk.submit(text, from, about, thing);
+      }}
       isDisabled={talk.busy && (!stoppable || !talk.pending)}
       /* While a turn runs the send button is Stop (D126 item 5); a suggestion waiting for the person's answer is no turn to stop. */
       isStopShown={stoppable && !!talk.pending && !talk.pending.offer}
@@ -245,8 +279,19 @@ export function Composer({
       {...(pane ? { elevation: 'none' as const } : { density: 'compact' as const })}
       placeholder={placeholder}
       drawer={
-        !pane && talk.chips.length > 0 ? (
-          <Drawer count={talk.chips.length} label="Objekt i samtalet">
+        chipCount > 0 || filesShown ? (
+          <Drawer
+            label={drawerLabel(chipCount, filesShown, count)}
+            {...(count > 0
+              ? {
+                  count,
+                  isCollapsed: collapsed,
+                  onCollapsedChange: setCollapsed,
+                  // The folded line says the name the button has (`drawerLabel`).
+                  collapsedSummary: <Text>{drawerLabel(chipCount, filesShown, count)}</Text>,
+                }
+              : {})}
+          >
             {talk.chips.map(c => (
               <Chip
                 key={c.ref}
@@ -256,9 +301,17 @@ export function Composer({
                 data-chip-remove=""
               />
             ))}
+            {filesShown && <MaterialSection material={material} />}
           </Drawer>
         ) : undefined
       }
+      {...(files
+        ? {
+            headerActions: (
+              <MaterialHandIn material={material} turnRuns={!!talk.pending} onAdded={() => setCollapsed(false)} />
+            ),
+          }
+        : {})}
       input={
         <ChatComposerInput
           handleRef={talk.input}
@@ -271,6 +324,8 @@ export function Composer({
           onKeyDown={e => {
             if (holds && e.key === 'Enter' && !e.shiftKey) e.preventDefault();
           }}
+          // A file dropped or pasted into the box is handed in as one chosen with "Lägg till fil" (D176 item 5).
+          {...(files && !talk.pending && !material.uploadBlocked ? { onFiles: (f: File[]) => void handIn(f) } : {})}
         />
       }
       footerActions={
@@ -297,7 +352,7 @@ export function Composer({
         )
       }
       sendActions={pane ? undefined : <Dictation onResult={text => talk.setValue((talk.value + ' ' + text).trim())} />}
-      {...(waits ? { sendButton: <ChatSendButton isDisabled /> } : {})}
+      {...(waits || sending ? { sendButton: <ChatSendButton isDisabled /> } : {})}
       {...(talk.error
         ? { status: { type: 'error' as const, message: talk.error } }
         : waits

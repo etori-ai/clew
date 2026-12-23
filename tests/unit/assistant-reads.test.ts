@@ -38,6 +38,7 @@ import { calendarConnector } from '../../apps/server/src/modules/calendar/connec
 import { workCapabilities } from '../../apps/server/src/modules/work/capabilities';
 import { aboutSomeone, workRow } from '../../apps/server/src/modules/work/domain';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
+import { ownConnector } from '../../apps/server/src/threads/own-connector';
 import { aboutOf, assistantUsecases, type AssistantDeps, type TurnObserver } from '../../apps/server/src/assistant';
 import { threadAccess, withholding } from '../../apps/server/src/threads/access';
 import { TOOL_REFUSED, type ModelGenerate } from '../../apps/server/src/assistant/model';
@@ -929,6 +930,37 @@ describe('the work items an answer names among the rows it draws', () => {
     expect(audit.details).toMatchObject({ view: 'clew.work' });
     expect(JSON.stringify(audit)).not.toContain('t-delegering');
   });
+  test('the model sees the titles of copied answers in Att göra while the person can read their summaries', async () => {
+    const work = [
+      {
+        ...workItem('manual', 'Följ upp bokningen'),
+        connector: 'clew',
+        topic: 'answer:m1',
+        summary: 'Boka efter lunch.',
+      },
+      {
+        ...workItem('task', 'Kontrollera planen'),
+        connector: 'assistant',
+        topic: 'assistant:task:1',
+        summary: 'Mötet är inställt.',
+      },
+      { ...workItem('invoice', 'Attestera fakturor'), summary: 'Tre fakturor väntar.' },
+    ];
+    const w = await world([['clew__work', {}]], { work });
+    const own = ownConnector();
+    w.registry.register(own).govern(own.id, openGovernance());
+    await w.ask('hillevi', 'Vad har jag att göra?');
+    const shown = JSON.stringify(w.model.handed[0]);
+    expect(shown).toContain('Följ upp bokningen');
+    expect(shown).toContain('Kontrollera planen');
+    expect(shown).toContain('Tre fakturor väntar.');
+    expect(shown).not.toContain('Boka efter lunch.');
+    expect(shown).not.toContain('Mötet är inställt.');
+    const person = await w.registry.run(actorOf(w.d.persona('hillevi')), 'clew.work', {});
+    expect(JSON.stringify(person)).toContain('Boka efter lunch.');
+    expect(JSON.stringify(person)).toContain('Mötet är inställt.');
+  });
+
   test('an answer written from the list is about whom the listed items name, since Clew holds each of them (D150)', async () => {
     // An item about Anna, as its source said it: the list hands the model its title, its state and its last day.
     const rehab = {

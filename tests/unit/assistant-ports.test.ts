@@ -329,6 +329,7 @@ describe("the assistant's function ports as the server binds them (AM-13)", () =
       hillevi,
       'probe:guide',
       { question: 'Hej' },
+      'handover',
       new AbortController().signal,
     ))
       events.push(event);
@@ -344,7 +345,7 @@ describe("the assistant's function ports as the server binds them (AM-13)", () =
     w.registry.govern('probe', { ...openGovernance(), audience: { mode: 'selected', units: ['unit-annan'] } });
     expect(await w.ports.handover!.list(hillevi)).toEqual([]);
     const outside = async () => {
-      for await (const _ of w.ports.handover!.ask(hillevi, 'probe:guide', { question: 'Hej' })) void _;
+      for await (const _ of w.ports.handover!.ask(hillevi, 'probe:guide', { question: 'Hej' }, 'handover')) void _;
     };
     await expect(outside()).rejects.toBeInstanceOf(CapabilityError);
   });

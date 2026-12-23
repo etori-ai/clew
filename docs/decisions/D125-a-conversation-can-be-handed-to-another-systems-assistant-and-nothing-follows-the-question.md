@@ -130,6 +130,14 @@ assistant's knowledge without the assistant, never lets its own model speak to o
     card titles only: "my team" names nobody and goes through, which is what Clew's own model reading each message
     first would catch, and that is still not decided.
 
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)
+step 3** (product owner, the same day). Item 11's tool is now `clew.consult`, and the person is asked first unless
+an administrator has turned on, for that assistant's connection, that its assistants are consulted without asking:
+then the question goes in the middle of Clew's own turn, as written and alone as items 4 and 10 have it, and the
+answer stands in the transcript as that assistant's own with Clew's addition, if any, under it. Item 13 holds for
+both: a question that names someone the person manages or one of their cards is neither sent nor offered by Clew's
+model. Built: [an assistant consulted in a turn](../reference/status/assistant.md#an-assistant-consulted-in-a-turn).
+
 **Why.** An assistant is where its owner's curation lives: which knowledge belongs together, the instructions that
 keep its answers safe, the tools that complete them. Searching its knowledge from outside throws that away and still
 shows the result under its name. Asking the whole assistant keeps it, and keeps the line of

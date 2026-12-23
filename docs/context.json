@@ -72,6 +72,7 @@
       "manifest": "docs/generated/hr.manifest.json",
       "capabilities": [
         "hr.whoIsOn",
+        "hr.absentToday",
         "hr.absenceOverview",
         "hr.absencePattern",
         "hr.bookTalk",
@@ -134,7 +135,10 @@
         "communication.news",
         "communication.newsItem",
         "communication.open",
-        "communication.lookup"
+        "communication.lookup",
+        "communication.tools",
+        "communication.tool",
+        "communication.toolResult"
       ]
     },
     {
@@ -258,7 +262,7 @@
       "number": 4,
       "path": "docs/decisions/D04-foreign-mcp-servers-are-wrapped.md",
       "title": "D4 · Foreign MCP servers are wrapped, not passed through",
-      "status": "accepted",
+      "status": "accepted (a refinement for AI capabilities, [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written; [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 6, 2026-12-11, says the same of the workbench and of a specialist's tools: an MCP server that gives an assistant capabilities is registered in Eneo)",
       "date": "2026-11-03",
       "area": "integrations"
     },
@@ -294,7 +298,7 @@
       "number": 8,
       "path": "docs/decisions/D08-every-action-works-without-the-model.md",
       "title": "D8 · Every action works without the model",
-      "status": "accepted, refined by D104 (2026-11-10, provisional: the model is the main way work gets done, a floor of core features holds without it, and the assistant may act alone within governed limits; nothing is built, so the rules below still bind what is built); the banner the shell drew under this record for a connected system that does not answer (D71 artboard 8) is replaced 2026-11-12 by [D116](D116-a-panel-is-a-peek-at-one-thing-a-list-is-a-page-and-every-view-has-an-address.md)'s amendment (said where the system's content is missing); the model's own banner stands",
+      "status": "accepted, refined by D104 (2026-11-10, provisional: the model is the main way work gets done, a floor of core features holds without it, and the assistant may act alone within governed limits; nothing is built, so the rules below still bind what is built; the governance is decided in [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, 2026-12-11, provisional and not built); the banner the shell drew under this record for a connected system that does not answer (D71 artboard 8) is replaced 2026-11-12 by [D116](D116-a-panel-is-a-peek-at-one-thing-a-list-is-a-page-and-every-view-has-an-address.md)'s amendment (said where the system's content is missing); the model's own banner stands",
       "date": "2026-11-03",
       "area": "product"
     },
@@ -348,7 +352,7 @@
       "number": 14,
       "path": "docs/decisions/D14-clew-stands-alone-eneo-enhances.md",
       "title": "D14 · Clew stands alone; Eneo enhances it through an optional module",
-      "status": "accepted",
+      "status": "accepted, refined by [D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) (2026-12-02, provisional: the base of an installation runs without Eneo, a feature that is one of Eneo's may need it and says so when it is absent, and a component Clew ships in its own stack is not an installation of Eneo; and by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), 2026-12-02, provisional: a tool is built and run in Eneo, so an installation without Eneo has no tools)",
       "date": "2026-11-04",
       "area": "product"
     },
@@ -1140,7 +1144,7 @@
       "number": 95,
       "path": "docs/decisions/D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md",
       "title": "D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist",
-      "status": "accepted, nothing built",
+      "status": "accepted, nothing built; refined by [D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception)",
       "date": "2026-11-10",
       "area": "product, integrations"
     },
@@ -1257,7 +1261,7 @@
       "number": 104,
       "path": "docs/decisions/D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md",
       "title": "D104 · The model does the work: a floor holds without it, and the assistant may act alone within governed limits",
-      "status": "provisional (product owner, 2026-11-10; the direction is chosen, the governance is not designed and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew)",
+      "status": "provisional (product owner, 2026-11-10; the direction is chosen; the governance was decided on 2026-12-11 in [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, provisional, and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew)",
       "date": "2026-11-10",
       "area": "product, platform"
     },
@@ -1572,7 +1576,7 @@
       "number": 130,
       "path": "docs/decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md",
       "title": "D130 · Clew's look and layout are the startsidan prototype's, built with Astryx",
-      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment)",
+      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment); item 20 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): the prototype's Min AI is taken",
       "date": "2026-11-18",
       "area": "ui, product"
     },
@@ -1908,6 +1912,114 @@
       "status": "provisional (five statements by Oliver Borgström on 2026-12-11 and one on 2026-12-14, paraphrased below; everything else is this build's choice; built 2026-12-11 to 2026-12-15 on synthetic data, the server side and the three places a person meets it; items 14 and 15, which he asked for on 2026-12-21, built that day as this build's choice and not yet seen by him; nothing outside the repository has tested it and no screen reader pass has been made)",
       "date": "2026-12-11",
       "area": "product, people"
+    },
+    {
+      "key": "D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have",
+      "number": 169,
+      "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
+      "title": "D169 · An entrance is edited where it is read, in the workspace its guidance pages have",
+      "status": "provisional (product owner, 2026-12-04: \"Ersätt radlistan helt, rita canvasen\", then \"börja bygg\"; accepted when the editors of two entrances have filled and published them in an installation with it)",
+      "date": "2026-12-04",
+      "area": "ui, product"
+    },
+    {
+      "key": "D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start",
+      "number": 170,
+      "path": "docs/decisions/D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md",
+      "title": "D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own",
+      "status": "provisional (product owner, 2026-12-04: \"De ska inte kunna skapa egna ingångar\", favourites of existing things lifted to the start page, \"Enskilda saker\"; accepted when people in an installation have used it and what stands on their Start is what they starred)",
+      "date": "2026-12-04",
+      "area": "product, ui"
+    },
+    {
+      "key": "D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for",
+      "number": 171,
+      "path": "docs/decisions/D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md",
+      "title": "D171 · Every published entrance is named to everyone on an overview, and opened only by those it is for",
+      "status": "provisional (product owner, 2026-12-05: \"en huvudsida för alla ingångar … den saknar jag\", \"Bygg det direkt\", and on who sees what: \"jag tror att man ska se alla. Men vissa kanske inte går att använda pga roll osv\"; accepted when people in an installation have used the overview to find their entrances and the product owner has settled whether everyone should see all)",
+      "date": "2026-12-05",
+      "area": "product, ui"
+    },
+    {
+      "key": "D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from",
+      "number": 172,
+      "path": "docs/decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; item 5 taken up again 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), for the tool runtime behind a connector; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
+    },
+    {
+      "key": "D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector",
+      "number": 173,
+      "path": "docs/decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day",
+      "date": "2026-12-02",
+      "area": "integrations, platform"
+    },
+    {
+      "key": "D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire",
+      "number": 174,
+      "path": "docs/decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: \"Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime\", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see \"Not started since 2026-12-02\" at the end)",
+      "date": "2026-11-13",
+      "area": "integrations, assistant"
+    },
+    {
+      "key": "D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it",
+      "number": 175,
+      "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; items 1 and 7 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): Clew's assistant takes a file, on a workbench of Clew's own behind a connector, and prepares a tool's start; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
+    },
+    {
+      "key": "D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window",
+      "number": 176,
+      "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
+      "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
+      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation), item 8 amended by [D180](D180-personal-mandates-for-assistant-actions.md)",
+      "date": "2026-12-11",
+      "area": "product, integrations, ui"
+    },
+    {
+      "key": "D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
+      "number": 178,
+      "path": "docs/decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md); amended 2026-12-05: someone outside an entrance's audience no longer fails to learn that it exists, since every published entrance is named by its name and line to everyone signed in on an overview at `/entrances`, which item 8's places gain, while its address still answers them as unknown, [D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md))",
+      "date": "2026-12-02",
+      "area": "product, ui"
+    },
+    {
+      "key": "D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run",
+      "number": 179,
+      "path": "docs/decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
+      "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it)",
+      "date": "2026-12-03",
+      "area": "integrations"
+    },
+    {
+      "key": "D180-personal-mandates-for-assistant-actions",
+      "number": 180,
+      "path": "docs/decisions/D180-personal-mandates-for-assistant-actions.md",
+      "title": "D180 · A person delegates an action within the administrator's rules, at decision and at dispatch",
+      "status": "provisional (chosen by the product owner, accepted when an installation has exercised the four kinds of mandate and stopped a queued action after revocation)",
+      "date": "2026-12-14",
+      "area": "product, identity"
+    },
+    {
+      "key": "D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation",
+      "number": 181,
+      "path": "docs/decisions/D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation.md",
+      "title": "D181 · An answer is refreshed by a read-only turn in the same conversation",
+      "status": "provisional (product owner, 2026-12-22: \"bygg resterande steg\" after the open item \"Uppdatera svaret\" was listed to them; built with unit tests on the memory adapters; accepted when a person in an installation has refreshed an answer whose reads had changed and one whose source did not answer)",
+      "date": "2026-12-22",
+      "area": "product, assistant"
     }
   ],
   "documents": [
@@ -1940,6 +2052,7 @@
       "headings": [
         "A real product",
         "Written for a real system, not yet run against it",
+        "Part of Clew, served as a connector",
         "Examples for people who write connectors",
         "Fixture systems of the development stack",
         "Generated manifests",
@@ -1976,7 +2089,9 @@
       "path": "connectors/communication/README.md",
       "title": "communication: a generic internal communication system, as a fixture connector",
       "category": "integrator-guide",
-      "headings": []
+      "headings": [
+        "Tools (D179)"
+      ]
     },
     {
       "path": "connectors/eneo/README.md",
@@ -2158,6 +2273,22 @@
       "headings": []
     },
     {
+      "path": "connectors/workbench/README.md",
+      "title": "workbench: a person's working material, asked small questions of",
+      "category": "integrator-guide",
+      "headings": [
+        "The profile",
+        "The rules",
+        "The engine",
+        "The log",
+        "Configuration",
+        "Run it",
+        "Messages a person may read",
+        "Tests",
+        "Licence"
+      ]
+    },
+    {
       "path": "docs/README.md",
       "title": "Clew documentation",
       "category": "integrator-guide",
@@ -2165,6 +2296,7 @@
         "Understand Clew first",
         "Build a custom connector",
         "A source that speaks MCP",
+        "Audience entrances",
         "Develop and operate Clew",
         "Look up the contract",
         "Current documentation and history"
@@ -2178,6 +2310,35 @@
         "Explore the system",
         "Implement an integration",
         "Plans, evidence and history"
+      ]
+    },
+    {
+      "path": "docs/architecture/assistant-and-catalogue.md",
+      "title": "The assistant and the catalogue",
+      "category": "architecture-guide",
+      "headings": [
+        "In one paragraph",
+        "The parts",
+        "What the assistant does with each kind",
+        "Keeping the model's tool list short",
+        "A file, and working material",
+        "MCP and views another server draws",
+        "What the assistant may carry out alone",
+        "Work in the background",
+        "Where the assistant is met",
+        "Without Eneo",
+        "The order it is built in",
+        "What this does not do"
+      ]
+    },
+    {
+      "path": "docs/architecture/assistant-evaluation.md",
+      "title": "Evaluating the assistant's catalogue and model input",
+      "category": "architecture-guide",
+      "headings": [
+        "Two ways to run",
+        "Reading the results",
+        "What the server measures"
       ]
     },
     {
@@ -2230,6 +2391,15 @@
       "headings": []
     },
     {
+      "path": "docs/architecture/connector-verification.md",
+      "title": "Checking the catalogue and workbench connectors",
+      "category": "architecture-guide",
+      "headings": [
+        "Contract checks",
+        "Workbench with the pinned reader"
+      ]
+    },
+    {
       "path": "docs/architecture/entities.md",
       "title": "Entities: what sources say about a person or a unit",
       "category": "architecture-guide",
@@ -2246,6 +2416,43 @@
         "What is stored",
         "Sources in this checkout",
         "Not built"
+      ]
+    },
+    {
+      "path": "docs/architecture/entrances-build-plan.md",
+      "title": "Audience entrances: the build plan",
+      "category": "architecture-guide",
+      "headings": [
+        "What is being built",
+        "Read first, in this order",
+        "Before the first step",
+        "The three steps",
+        "What no step builds",
+        "Open, and who it waits for"
+      ]
+    },
+    {
+      "path": "docs/architecture/entrances.md",
+      "title": "Audience entrances: how they are built",
+      "category": "architecture-guide",
+      "headings": [
+        "What an entrance is, and its bound",
+        "One document, held twice",
+        "The kinds of item",
+        "A reference is resolved when it is read",
+        "Views and audiences",
+        "Who may do what",
+        "A person's stars",
+        "Ports and composition",
+        "What an editor is told",
+        "Guidance pages",
+        "Validation and its cost",
+        "Audit rows",
+        "Export, import and the published schema",
+        "The change signal and the session",
+        "The assistant beside an entrance",
+        "Where to look",
+        "What this does not do"
       ]
     },
     {
@@ -2974,14 +3181,86 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
+      "title": "D169 · An entrance is edited where it is read, in the workspace its guidance pages have",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D17-temporal-runs-the-durable-timers.md",
       "title": "D17 · Temporal runs the durable timers, starting with a person's own reminders",
       "category": "decision-history",
       "headings": []
     },
     {
+      "path": "docs/decisions/D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md",
+      "title": "D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md",
+      "title": "D171 · Every published entrance is named to everyone on an overview, and opened only by those it is for",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
+      "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D18-errands-are-a-clew-owned-passthrough-domain.md",
       "title": "D18 · Errands are a Clew-owned pass-through domain; SupportManagement is the first adapter",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D180-personal-mandates-for-assistant-actions.md",
+      "title": "D180 · A person delegates an action within the administrator's rules, at decision and at dispatch",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D181-an-answer-is-refreshed-by-a-read-only-turn-in-the-same-conversation.md",
+      "title": "D181 · An answer is refreshed by a read-only turn in the same conversation",
       "category": "decision-history",
       "headings": []
     },
@@ -3599,7 +3878,8 @@
       "headings": [
         "Your first integration",
         "Extend it when needed",
-        "Provision a directory with SCIM"
+        "Provision a directory with SCIM",
+        "Keep an audience entrance"
       ]
     },
     {
@@ -3656,7 +3936,8 @@
         "7. Add optional features deliberately",
         "8. Say what your rows are about",
         "9. Ask the person, and say what a write will do",
-        "10. Make your reads work in the chat"
+        "10. Make your reads work in the chat",
+        "11. Offer tools a person runs"
       ]
     },
     {
@@ -3683,6 +3964,24 @@
         "Join composite search",
         "Run the fixture as a service",
         "Verify the adaptation"
+      ]
+    },
+    {
+      "path": "docs/guides/keeping-an-entrance.md",
+      "title": "Keeping an audience entrance",
+      "category": "integrator-guide",
+      "headings": [
+        "Who does what",
+        "Make an entrance",
+        "The workspace",
+        "Write a guidance page",
+        "The kinds of block",
+        "What a text may hold",
+        "Preview and publish",
+        "When someone else saved first",
+        "Export an entrance, and take one in from another installation",
+        "For a reader: the overview, the star and Mina verktyg",
+        "What is not built"
       ]
     },
     {
@@ -3872,6 +4171,7 @@
         "Who reports to whom (D147)",
         "A saved answer and whom it is about (D150)",
         "After the redesign on one pattern (D126)",
+        "One assistant over one catalogue (D176)",
         "Handing a conversation to another system's assistant (D125)",
         "Records whose status needs a look",
         "The calendar",
@@ -3943,10 +4243,13 @@
         "Reads and actions about an entity",
         "Actions about a record",
         "What a write asks, and what it says it will do",
+        "An execute that declares its undo",
         "Document and semantic views",
         "Scan observations",
         "Errors",
         "Related profiles",
+        "The tools profile",
+        "The workbench profile",
         "Contract changes",
         "Source map"
       ]
@@ -3956,6 +4259,22 @@
       "title": "Design canvases",
       "category": "integrator-guide",
       "headings": []
+    },
+    {
+      "path": "docs/reference/entrances.md",
+      "title": "Audience entrances: routes, document and limits",
+      "category": "integrator-guide",
+      "headings": [
+        "Routes for a reader",
+        "Routes for a person's stars",
+        "Routes for whoever keeps an entrance",
+        "Status codes and messages",
+        "The document",
+        "What a text may hold",
+        "Limits",
+        "Audit rows",
+        "Routes for a tool"
+      ]
     },
     {
       "path": "docs/reference/interface-spaces.md",
@@ -3968,6 +4287,7 @@
         "Addresses",
         "From origin to close",
         "A person and a unit",
+        "Decided, built in part: Min AI and what stands in a conversation",
         "Implementation and verification"
       ]
     },
@@ -4028,6 +4348,20 @@
       ]
     },
     {
+      "path": "docs/reference/status/assistant.md",
+      "title": "Implementation status: the assistant",
+      "category": "integrator-guide",
+      "headings": [
+        "The catalogue as the assistant reads it",
+        "A prepared tool start",
+        "An assistant consulted in a turn",
+        "Working material and the workbench",
+        "The assistant's own tools, and what it carries out alone",
+        "A refreshed answer",
+        "Standing tasks, activity and memory, and Min AI's pages"
+      ]
+    },
+    {
       "path": "docs/reference/status/calendar.md",
       "title": "Implementation status: calendar",
       "category": "integrator-guide",
@@ -4050,6 +4384,23 @@
         "News",
         "Nextcloud Approval",
         "Learning platform (Moodle)"
+      ]
+    },
+    {
+      "path": "docs/reference/status/entrances.md",
+      "title": "Implementation status: audience entrances",
+      "category": "integrator-guide",
+      "headings": [
+        "Entrances on the server",
+        "Guidance pages on the server",
+        "Guidance pages in the browser",
+        "The page editor",
+        "Tools on the server",
+        "What an editor is told",
+        "The pages",
+        "Stars and Mina verktyg on Start",
+        "What \"Fråga AI\" is told of an entrance",
+        "The managers' entrance in the development stack"
       ]
     },
     {
@@ -4119,6 +4470,7 @@
       "headings": [
         "Manifest preview",
         "What a write asks and what it says it will do",
+        "An execute that declares its undo",
         "Remote connectors",
         "Settings an administrator fills in",
         "Served protocol",
@@ -4126,6 +4478,8 @@
         "Change notifications",
         "Search",
         "The assistants profile",
+        "The tools profile",
+        "The workbench profile",
         "External agent MCP"
       ]
     },
@@ -4166,6 +4520,7 @@
         "From a card to the work",
         "From a proposal to an outcome",
         "Interface vocabulary",
+        "The assistant's vocabulary",
         "Integration vocabulary",
         "Identity vocabulary",
         "Entity vocabulary",
@@ -5299,6 +5654,81 @@
       "headings": []
     },
     {
+      "path": "docs/reviews/2026-12-01-audience-entrances-and-their-apps.md",
+      "title": "Audience entrances and their apps: the communication guide against Clew · 2026-12-01",
+      "category": "review-history",
+      "headings": [
+        "1. What the product owner said",
+        "2. What the guide is",
+        "3. Where each part lands in Clew",
+        "4. Apps, and the functions under them",
+        "5. The proposal as drawn",
+        "6. What it needs that Clew does not have",
+        "7. Eneo's Flows",
+        "8. Records a decision would revise",
+        "9. Questions for the product owner",
+        "10. A possible order",
+        "11. An app is a package of parts",
+        "12. The interface, for any entrance"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-01-the-communication-guide-page-by-page-against-the-sketch.md",
+      "title": "The communication guide, page by page, against the sketch · 2026-12-01",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What each address is",
+        "3. The site's components, and the kind each needs",
+        "4. Page by page",
+        "5. What is not a block",
+        "6. The apps",
+        "7. What it changes in the sketch"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md",
+      "title": "A system design for entrances: how an editor places what connected systems declare · 2026-12-02",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What exists today",
+        "3. The kinds of item, and what each needs",
+        "4. A reference, and what happens when it breaks",
+        "5. The module and its data",
+        "6. Reading an entrance",
+        "7. Who may do what",
+        "8. The assistant",
+        "9. What a connector has to add",
+        "10. A possible order",
+        "11. What a decision would have to say",
+        "12. Open, and risks",
+        "13. Three levels of making, and the standards at each seam",
+        "14. Two earlier decisions, as the product owner reads them now",
+        "15. Six questions, answered one by one",
+        "16. The editors: one document, one template of Astryx's, and an assistant that edits the same document",
+        "17. A stress test: the tools in the ordinary chat, and a conversation that becomes a tool",
+        "18. Entrances and tools in one place",
+        "19. What the direction of 2026-12-02 changes in this design"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md",
+      "title": "Entrances against Eneo: do they fill different purposes? · 2026-12-02",
+      "category": "review-history",
+      "headings": [
+        "1. The answer",
+        "2. What Eneo offers a person today",
+        "3. Part by part",
+        "4. What separates them where they overlap, and what does not",
+        "5. What a person will ask",
+        "6. The same text in two places",
+        "7. Three ways to stand",
+        "8. What followed for the documents on this branch, before the direction",
+        "9. The direction chosen"
+      ]
+    },
+    {
       "path": "docs/reviews/2026-12-08-settings-a-connector-declares-and-an-administrator-fills-in.md",
       "title": "Settings a connector declares and an administrator fills in",
       "category": "review-history",
@@ -5309,6 +5739,38 @@
         "Order of work",
         "Settled before step 1",
         "As built"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-11-one-assistant-one-catalogue-and-a-plan-to-build-it.md",
+      "title": "One assistant, one catalogue, two ways in: the assistant, entrances, Eneo and files, and a plan to build it · 2026-12-11",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What the code does today",
+        "3. Where it pulls apart",
+        "4. The concept",
+        "5. The scenario",
+        "6. Where the helper stands: Min AI, the question line and the pane",
+        "7. Keeping the tool list small",
+        "8. What the product owner chose",
+        "9. The steps",
+        "10. Open"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md",
+      "title": "The answer on Start and the way to Min AI: a UX review of the flow · 2026-12-18",
+      "category": "review-history",
+      "headings": [
+        "What was looked at",
+        "What the cards are today",
+        "Why \"Visa i samtalet\" reads badly on Start",
+        "Findings",
+        "The proposal",
+        "What the proposal would change, if chosen",
+        "Open, for the product owner",
+        "Not drawn, not examined"
       ]
     },
     {
@@ -5337,6 +5799,7 @@
       "headings": [
         "Read first",
         "Build a connector",
+        "Audience entrances",
         "Working rules for this documentation",
         "Maintainers and history"
       ]

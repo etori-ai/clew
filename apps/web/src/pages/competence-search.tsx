@@ -78,6 +78,7 @@ import { usePageTitle } from '../page-title';
 import { mobileQuery } from '../components/shell/shell';
 import { levelLabel } from '../components/people/register-holding';
 import { personPageFrom } from '../person-address';
+import { saveFile } from '../save-file';
 import { CompetenceHeader, managesFrom, untilWords } from './competence-parts';
 import { COMPETENCE_TAB, PersonalFrame } from './staff-parts';
 import { pageSubject } from '../components/conversation/page-conversation';
@@ -165,26 +166,6 @@ function Held({ held, skill }: { held: CompetenceSearchHeld | undefined; skill: 
       <Text type="supporting">{until(held)}</Text>
     </VStack>
   );
-}
-
-/**
- * A file the server made, saved as a link to it would be saved: an anchor in the document for the moment of the press,
- * since a browser may ignore a press on one outside it, and the object's address let go of a minute later, once the
- * browser has begun to read it, never at once.
- */
-function saveFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.hidden = true;
-  document.body.append(anchor);
-  try {
-    anchor.click();
-  } finally {
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
 }
 
 /**

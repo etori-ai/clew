@@ -7,7 +7,7 @@ import { join } from 'node:path';
  * call is refused with exit code 2 and the usage line before the database is asked anything, an option given twice and
  * a stray argument among them, so that a copied line cannot erase the wrong person. The database each script is given
  * cannot be reached, so a call that got that far would end with exit code 1 instead. A confirmed call does get that
- * far, and each of the six erasures of the runbook's steps 4 and 5 answers it alike: the error's own message and that
+ * far, and each of the seven erasures of the runbook's steps 4 and 5 answers it alike: the error's own message and that
  * nothing was written. What the scripts answer from a database is `tests/db/erase-scripts.test.ts`.
  */
 type Answer = { code: number; out: string; err: string };
@@ -59,6 +59,16 @@ const SCRIPTS: Array<{ script: string; unconfirmed: string }> = [
     unconfirmed:
       'Erasing person "p1" from introduction and leaving removes every plan about them and the cards of its items and of the items they own, and cannot be undone. Run again with --confirm to erase.',
   },
+  {
+    script: 'entrances-erase.ts',
+    unconfirmed:
+      'Erasing person "p1" from the entrances removes every star they hold on things of entrances, and cannot be undone. Run again with --confirm to erase.',
+  },
+  {
+    script: 'assistant-erase.ts',
+    unconfirmed:
+      'Erasing person "p1" from the assistant\'s own data removes all reminders, standing tasks, notes, personal mandates and the memory switch. This cannot be undone. Run again with --confirm to erase.',
+  },
 ];
 for (const { script, unconfirmed } of SCRIPTS)
   describe(`scripts/${script} refuses, asking the database nothing,`, () => {
@@ -76,6 +86,8 @@ const CONFIRMED: Array<[string, string[]]> = [
   ['competence-erase.ts', ['--person', 'p1', '--confirm']],
   ['dialogue-erase.ts', ['--person', 'p1', '--confirm']],
   ['boarding-erase.ts', ['--person', 'p1', '--confirm']],
+  ['entrances-erase.ts', ['--person', 'p1', '--confirm']],
+  ['assistant-erase.ts', ['--person', 'p1', '--confirm']],
   ['person-erase.ts', ['--person', 'p1', '--confirm']],
 ];
 describe('each erasure, when its database cannot be reached, says why in one line and that nothing was written:', () => {

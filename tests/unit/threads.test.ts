@@ -12,6 +12,9 @@ import { audiencedActorOf, type Connector } from '../../packages/connectors/src/
 import { fixtureConnectors } from '../fixture-connectors';
 import { refreshScan } from '../refresh-scan';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
+import { assistantUsecases } from '../../apps/server/src/assistant';
+import { assistantFunctions } from '../../apps/server/src/assistant/functions';
+import { ownUsecases } from '../../apps/server/src/threads/usecases/own';
 import { ATTENTION_BUDGET, threadUsecases, type ThreadDeps } from '../../apps/server/src/threads/usecases/cards';
 import { cancelPersonalTimers, reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { searchConnector } from '../../apps/server/src/modules/search/connector';
@@ -870,6 +873,60 @@ describe('a cited answer becomes a card (D26)', () => {
     });
     return (await w.store.readThread('hassan', 'q1'))!;
   }
+  test('a router answer quoting a named card keeps a deleted note out of the next model turn', async () => {
+    const w = world();
+    const { store, clock, registry } = w;
+    const ids = w.deps.ids;
+    const own = ownUsecases({ store, clock, ids });
+    const note = await own.note(hassan, { text: 'Lyft inte själv.' });
+    const q = await conversation(w, true, { basis: { notes: [note.id] } });
+    const { threadId } = await w.threads.cardFromAnswer(hassan, { conversationId: q.id, messageId: q.messages[1]!.id });
+    await own.removeNote(hassan, note.id);
+    const calendar = async () => {
+      throw new Error('Unexpected calendar read');
+    };
+    const prompts: string[] = [];
+    let available = false;
+    const assistant = assistantUsecases({
+      store,
+      clock,
+      ids,
+      registry,
+      own,
+      ...assistantFunctions({ registry }),
+      calendar: {
+        listWeek: calendar,
+        readToday: calendar,
+        samtalStatus: calendar,
+        ensureProposalThread: calendar,
+        replan: calendar,
+      },
+      models: {
+        resolve: async () => ({
+          id: 'local',
+          title: 'Test',
+          providerId: 'test',
+          tools: true,
+          generate: async req => {
+            prompts.push(req.system + JSON.stringify(req.messages));
+            return { text: 'Klar.', toolCalls: [] };
+          },
+        }),
+        health: { available: () => available, mark: () => undefined },
+      },
+      log: () => undefined,
+    });
+    // The person can still read the quoted text when the model is unavailable.
+    const first = await assistant.converse(hassan, { text: q.title });
+    expect(first.answer.body).toContain('Lyft inte själv');
+    expect(first.thread.messages.at(-1)?.meta?.basis).toMatchObject({ local: true, items: [threadId] });
+    expect(prompts).toEqual([]);
+    available = true;
+    await assistant.converse(hassan, { text: 'Vad sa du nyss?', conversationId: first.conversationId });
+    expect(prompts.join(' ')).toContain('tidigare svar som inte lämnas');
+    expect(prompts.join(' ')).not.toContain('Lyft inte själv');
+  });
+
   test('the card carries the sources as rows and the first link as its button; a second click returns the same card', async () => {
     const w = world();
     const q = await conversation(w);

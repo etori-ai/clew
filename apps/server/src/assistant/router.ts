@@ -60,13 +60,15 @@ const STOP = new Set([
   'annars',
   'denna',
 ]);
-const tokens = (s: string) =>
+/** The words of a text that carry meaning: lower case, three letters or more, without the question's own filler. */
+export const tokens = (s: string) =>
   s
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter(t => t.length >= 3 && !STOP.has(t));
-const same = (a: string, b: string) =>
+/** Two words that are the same, or one that begins as the other does (a compound, a plural), from four letters. */
+export const same = (a: string, b: string) =>
   a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
 /** Score each read capability by its title and description against the question; the best wins, nothing matches below one point. */
 /**

@@ -6,7 +6,8 @@
  * people the holdings are for. `bun run dev:connectors` again fills missing registrations. Existing configuration is preserved; refresh manifests explicitly in administration. The transport secret is the one compose gives the services, CLEW_DEV_CONNECTOR_SECRET.
  * Last it makes the administrator's choice for Personal (D97) that the canvas draws, while nobody has chosen any:
  * `ENTITY_CHOICE`, through the same use case as Administration › Anslutna system. When it first adds the Qlik connector it
- * switches off the figures that connector replaces on Hem (`FIGURES_OFF`), by the same use case.
+ * switches off the figures that connector replaces on Hem (`FIGURES_OFF`), by the same use case. Then the managers'
+ * audience entrance (D178, `entrance-seed.ts`), through the entrances' own use cases.
  *
  *   bun scripts/dev-connectors.ts [--within PT3M] [--host <name or address, default: the service names>]
  */
@@ -29,6 +30,7 @@ import { seedCompetence } from './competence-seed';
 import { EXAMPLE_AREAS, loadDialogueAreas } from './dialogue-areas';
 import { seedBoarding } from './boarding-seed';
 import { seedYearPlan } from './year-plan-seed';
+import { describeSeededEntrance, seedEntrances } from './entrance-seed';
 
 try {
   process.loadEnvFile(resolve(import.meta.dir, '../apps/server/.env.local'));
@@ -263,6 +265,9 @@ try {
     `year plan      seeded ${planned.added} entries added, ${planned.kept} kept and ${planned.skipped} skipped of organisation "${DEVELOPMENT_ROUND.organisationId}"`,
   );
   await chooseForPersonal();
+  // The managers' audience entrance (D178), made of what the fixtures declare and published by one of its editors,
+  // unless an entrance at its address is published or changed since it was made (`entrance-seed.ts`).
+  console.log(describeSeededEntrance(await seedEntrances()));
 } finally {
   await closeDatabase();
 }

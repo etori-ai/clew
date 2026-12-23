@@ -77,10 +77,17 @@ const documentView = readView('finance.documents', 'Fakturans dokument', referen
   body: 'document',
   modelReads: 'summary',
 });
-const metricView = readView('finance.metrics', 'Budget i siffror', empty, object({ metrics }), {
-  kind: 'metrics',
-  body: 'metrics',
-});
+// Budget, forecast and deviation of one cost centre for one year, in one group. The view kind has no heading of its own,
+// so each figure's `period` names the cost centre and the year, and the deviation says in words which side of the budget
+// the forecast is on. Amounts of a cost centre are no personal data: the model reads them.
+const metricView = {
+  ...readView('finance.metrics', 'Budget i siffror', empty, object({ metrics }), {
+    kind: 'metrics',
+    body: 'metrics',
+  }),
+  description:
+    'Hur budgeten står för chefens kostnadsställe: årets budget, prognosen och avvikelsen i kronor, om prognosen är över eller under budget och den största orsaken.',
+};
 const trendView = readView('finance.trend', 'Utfall och prognos', empty, object({ series }), {
   kind: 'series',
   body: 'series',
@@ -154,14 +161,14 @@ const budget = {
   scope: manager,
   input: empty,
   output: object({ label: string, deviationPct: number, driver: string, budget: number, forecast: number }),
-  // The view (D38): the budget position as a detail, so a question about the budget is answered with the figures and not a sentence about them.
+  // The view (D38): the budget position as a detail, its title the cost centre and the year, so a question about the budget is answered with the figures and not a sentence about them.
   view: {
     kind: 'detail',
     title: 'label',
     fields: [
       { key: 'deviationPct', label: 'Avvikelse i procent', format: 'number' },
-      { key: 'forecast', label: 'Prognos', format: 'number' },
-      { key: 'budget', label: 'Budget', format: 'number' },
+      { key: 'forecast', label: 'Prognos', format: 'number', unit: { one: 'kr', other: 'kr' } },
+      { key: 'budget', label: 'Budget', format: 'number', unit: { one: 'kr', other: 'kr' } },
       { key: 'driver', label: 'Orsak' },
     ],
   },

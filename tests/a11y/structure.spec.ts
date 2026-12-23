@@ -85,8 +85,8 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await expect(nav.getByRole('link', { name: 'Kalender' })).toHaveAttribute('href', '/calendar');
     // Without a tool an administrator placed there is no Verktyg (D40).
     await expect(nav.getByRole('button', { name: 'Verktyg' })).toHaveCount(0);
-    // The conversations are one page away, on Samtal (D126 rule 7): none of them is a page of the row.
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
+    // The conversations are one page away, on Min AI (D126 rule 7, D176 item 10): none of them is a page of the row.
+    await expect(nav.getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('href', '/conversations');
     await expect(nav.getByRole('link', { name: 'Vem är på plats i dag?' })).toHaveCount(0);
     for (const gone of ['Behöver dig', 'Jag föreslår', 'Till kännedom', 'Inte nu'])
       await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
@@ -289,8 +289,10 @@ test.describe('3.1.2 language of parts', () => {
 
   // On the landing the box has no header and already holds the focus (G); the conversation's scope line carries the shortcut.
 
-  test('a view’s page shows Swedish labels and readable values', async ({ page, api: _ }) => {
-    await open(page, '/?open=hr.whoIsOn&open-title=Bemanning');
+  test('a view’s page shows Swedish labels and readable values', async ({ page, api }) => {
+    // A read that declares no view (D116), drawn as it is: its answer is the suite's `output`, keys and values alike.
+    api.views.push({ capability: 'hr.staffing', title: 'Bemanning' });
+    await open(page, '/?open=hr.staffing&open-title=Bemanning');
     const panel = page.getByRole('main');
     await expect(panel).toBeVisible();
     await expect(panel.getByText('I tjänst', { exact: true })).toBeVisible();

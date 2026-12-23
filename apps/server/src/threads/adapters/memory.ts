@@ -1,8 +1,25 @@
 import { isDeepStrictEqual } from 'node:util';
 import { stockholmDate, unresolvedExecution, type Thread } from '@clew/contracts';
-import type { AuditEntry, JobInput, ThreadStore, ThreadTx, TimerIntent, WorkflowStart } from '../model';
+import type {
+  AssistantNoteRow,
+  AssistantTaskRow,
+  AuditEntry,
+  JobInput,
+  ThreadStore,
+  ThreadTx,
+  TimerIntent,
+  WorkflowStart,
+} from '../model';
 import { admitAttention, type AttentionDay } from '../attention-domain';
-import { marksRecordDraft, namedAmong, namedSubjects, reminderWorkflowId, withoutSubject } from '../domain';
+import {
+  ACTIVITY_KINDS,
+  ASSISTANT_ACTORS,
+  marksRecordDraft,
+  namedAmong,
+  namedSubjects,
+  reminderWorkflowId,
+  withoutSubject,
+} from '../domain';
 
 /**
  * The store in memory: the unit tests' adapter (D25). Same contract as Postgres, held to it by `tests/store-contract.ts`.
@@ -39,6 +56,21 @@ export function memoryThreadStore(): MemoryThreadStore {
       string,
       { id: string; personId: string; threadId: string; kind: 'automatic' | 'reminder'; dueAt: string }
     >();
+  // The assistant's own data (D176 item 9). A thread's removal leaves a reference to it null, as Postgres's `set null`.
+  let taskRows = new Map<string, AssistantTaskRow>();
+  let noteRows = new Map<string, AssistantNoteRow>();
+  let memoryRows = new Map<string, { on: boolean; updatedAt: string }>();
+  const forget = (threadId: string) => {
+    for (const task of taskRows.values()) {
+      if (task.conversationId === threadId) task.conversationId = null;
+      if (task.itemId === threadId) task.itemId = null;
+      if (task.lastConversationId === threadId) task.lastConversationId = null;
+    }
+    for (const note of noteRows.values()) if (note.conversationId === threadId) note.conversationId = null;
+  };
+  /** An instant compared as Postgres compares it, with a missing one after every other (`NULLS LAST`). */
+  const soonest = (a: string | null, b: string | null) =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : Date.parse(a) - Date.parse(b);
   let messageSequence = 0;
   let transactions = Promise.resolve();
   const handoverTurns = new Set<string>();
@@ -261,9 +293,59 @@ export function memoryThreadStore(): MemoryThreadStore {
         const open = thread.askedBeside?.thing;
         if (thread.kind !== 'question' || open?.kind !== 'person' || open.id !== personId) continue;
         threads.delete(id);
+        forget(id);
         erased.conversations++;
         erased.messages += thread.messages.length;
       }
+      return erased;
+    },
+    // Transactions run one after the other here, so the counts alone hold the limit.
+    async lockOwn(personId) {
+      const active = (kind: AssistantTaskRow['kind']) =>
+        [...taskRows.values()].filter(t => t.personId === personId && t.state === 'active' && t.kind === kind).length;
+      return {
+        reminders: active('reminder'),
+        tasks: active('task'),
+        notes: [...noteRows.values()].filter(n => n.personId === personId).length,
+        memory: memoryRows.get(personId)?.on ?? true,
+      };
+    },
+    async setMemory(personId, on, at) {
+      memoryRows.set(personId, { on, updatedAt: at });
+    },
+    async insertTask(task) {
+      if (taskRows.has(task.id)) throw new Error(`The task ${task.id} already exists.`);
+      taskRows.set(task.id, copy(task));
+    },
+    async lockTask(id) {
+      return copy(taskRows.get(id));
+    },
+    async updateTask(id, patch) {
+      const task = taskRows.get(id);
+      if (task) taskRows.set(id, { ...task, ...copy(patch) });
+    },
+    async insertNote(note) {
+      if (noteRows.has(note.id)) throw new Error(`The note ${note.id} already exists.`);
+      noteRows.set(note.id, copy(note));
+    },
+    async deleteNote(personId, id) {
+      const note = noteRows.get(id);
+      if (!note || note.personId !== personId) return undefined;
+      noteRows.delete(id);
+      return copy(note);
+    },
+    async eraseOwn(personId) {
+      const erased = { tasks: 0, notes: 0, memory: memoryRows.delete(personId) ? 1 : 0 };
+      for (const [id, task] of taskRows)
+        if (task.personId === personId) {
+          taskRows.delete(id);
+          erased.tasks++;
+        }
+      for (const [id, note] of noteRows)
+        if (note.personId === personId) {
+          noteRows.delete(id);
+          erased.notes++;
+        }
       return erased;
     },
   };
@@ -380,6 +462,76 @@ export function memoryThreadStore(): MemoryThreadStore {
         .map(r => copy(r.entry));
       return rows.slice(Math.max(0, rows.length - limit));
     },
+    async readTask(id) {
+      return copy(taskRows.get(id));
+    },
+    async activeTasks(personId, kind) {
+      return [...taskRows.values()]
+        .filter(t => t.personId === personId && t.state === 'active' && (!kind || t.kind === kind))
+        .sort((a, b) => soonest(a.dueAt, b.dueAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map(copy);
+    },
+    async notes(personId) {
+      return [...noteRows.values()]
+        .filter(n => n.personId === personId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .map(copy);
+    },
+    async memoryOn(personId) {
+      return memoryRows.get(personId)?.on ?? true;
+    },
+    async newestPushed(personId, connector, after) {
+      const since = Date.parse(after);
+      let newest: number | undefined;
+      for (const { personId: owner, thread } of threads.values()) {
+        if (owner !== personId || thread.kind !== 'pushed' || thread.state !== 'open' || thread.connector !== connector)
+          continue;
+        if (!thread.trigger.sourceRaisedAt) continue;
+        const raised = Date.parse(thread.trigger.sourceRaisedAt);
+        if (raised > (newest ?? since)) newest = raised;
+      }
+      return newest === undefined ? undefined : new Date(newest).toISOString();
+    },
+    async assistantActivity(personId, { after, limit }) {
+      // An audit row's id is its place in the log, counted from 1, as Postgres's serial counts.
+      const newest = (a: { at: string; id: number }, b: { at: string; id: number }) =>
+        Date.parse(b.at) - Date.parse(a.at) || b.id - a.id;
+      const actors: readonly string[] = ASSISTANT_ACTORS;
+      const rows = audit
+        .map((entry, index) => ({ entry, at: entry.at, id: index + 1 }))
+        .filter(
+          r =>
+            actors.includes(r.entry.actor) &&
+            r.entry.action in ACTIVITY_KINDS &&
+            r.entry.details?.owner === personId &&
+            (!after || newest(r, { at: after.at, id: Number(after.id) }) > 0),
+        )
+        .sort(newest);
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        rows: page.map(r => ({ ...copy(r.entry), id: String(r.id) })),
+        next: rows.length > limit && last ? { at: last.at, id: String(last.id) } : null,
+      };
+    },
+    async ownRows(personId, ids) {
+      return {
+        tasks: ids.tasks
+          .map(id => taskRows.get(id))
+          .filter((t): t is AssistantTaskRow => t?.personId === personId)
+          .map(copy),
+        notes: ids.notes
+          .map(id => noteRows.get(id))
+          .filter((n): n is AssistantNoteRow => n?.personId === personId)
+          .map(copy),
+      };
+    },
+    async conversationsHeld(personId, ids) {
+      return [...new Set(ids)].filter(id => {
+        const row = threads.get(id);
+        return row?.personId === personId && row.thread.kind === 'question';
+      });
+    },
     async transaction(fn) {
       const previous = transactions;
       let release!: () => void;
@@ -395,6 +547,9 @@ export function memoryThreadStore(): MemoryThreadStore {
         timerRows: copy(timerRows),
         days: copy(days),
         deliveries: copy(deliveries),
+        tasks: copy(taskRows),
+        notes: copy(noteRows),
+        memory: copy(memoryRows),
       };
       ended = [];
       try {
@@ -410,6 +565,9 @@ export function memoryThreadStore(): MemoryThreadStore {
         timerRows = snapshot.timerRows;
         days = snapshot.days;
         deliveries = snapshot.deliveries;
+        taskRows = snapshot.tasks;
+        noteRows = snapshot.notes;
+        memoryRows = snapshot.memory;
         throw error;
       } finally {
         release();

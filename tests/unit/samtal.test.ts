@@ -222,7 +222,12 @@ describe('the nightly draw', () => {
       connector: 'calendar',
       area: 'utvecklingssamtal',
       createdAt: T0,
-      trigger: { reason: '4 samtal saknar tid före 28 november', source: 'Nattlig genomgång 06:00', at: T0 },
+      trigger: {
+        reason: '4 samtal saknar tid före 28 november',
+        source: 'Nattlig genomgång 06:00',
+        at: T0,
+        sourceRaisedAt: T0,
+      },
     });
     expect(t.proposals.map(p => p.participant.name).sort()).toEqual(members.map(m => m.name).sort());
     expect(t.items.map(i => [i.ref, i.selected])).toEqual(t.proposals.map(p => ['proposal:' + p.id, true]));

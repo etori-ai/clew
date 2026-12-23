@@ -63,7 +63,7 @@ describe('the web app’s security headers', () => {
     const at = '/etc/nginx/clew/security-headers.conf';
     expect(read('apps/web/Dockerfile')).toContain(`COPY apps/web/security-headers.conf ${at}`);
     const all = locations(read('apps/web/nginx.conf.template'));
-    expect(all.map(l => l.path)).toEqual(['/api/', '/scim/', '/assets/', '/']);
+    expect(all.map(l => l.path)).toEqual(['/api/', '= /api/conversation/material', '/scim/', '/assets/', '/']);
     // Whatever nginx answers itself (a file, index.html, a redirect, an error) carries the headers; a location added
     // later is held to it without being named here.
     for (const { path, body } of all.filter(l => !/\bproxy_pass\b/.test(l.body)))
@@ -71,6 +71,18 @@ describe('the web app’s security headers', () => {
     // Clew's server answers its own addresses: the front-channel logout must stay loadable in the provider's frame (D121).
     for (const { path, body } of all.filter(l => /\bproxy_pass\b/.test(l.body)))
       expect([path, body.includes('security-headers')]).toEqual([path, false]);
+  });
+  test('a file handed to the assistant passes nginx whole: its upload takes 20 MiB, streamed on, and is Clew’s server’s', () => {
+    const all = locations(read('apps/web/nginx.conf.template'));
+    const api = all.find(l => l.path === '/api/')!.body;
+    const upload = all.find(l => l.path === '= /api/conversation/material')!.body;
+    const lines = (body: string) =>
+      body
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean);
+    // Every setting of /api/ holds for the upload too, which adds its body limit and passes the body on as it comes.
+    expect(lines(upload)).toEqual([...lines(api), 'client_max_body_size 21m;', 'proxy_request_buffering off;']);
   });
   test('the suite’s reader of the file refuses a line it does not read, so no header is silently left out', () => {
     const policy = 'add_header Content-Security-Policy "default-src \'self\'" always;';

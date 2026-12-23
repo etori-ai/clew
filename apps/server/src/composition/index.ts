@@ -24,6 +24,7 @@ import { connectorUsecases } from '../connectors/usecases/admin';
 import type { LiveRegistration, Secrets } from '../connectors/model';
 import type { ReconcileDeps as ConnectorReconcileDeps } from '../connectors/reconcile';
 import { applyAllRows } from '../connectors/reconcile';
+import { entrancePlacements, entrances } from './entrances';
 import { openSecret, sealSecret } from '../auth-crypto';
 import { SignJWT } from 'jose';
 import { openAICompatibleWire } from '../assistant/adapters/openai-compatible';
@@ -32,14 +33,17 @@ import { memoryModelHealth } from '../assistant/adapters/memory';
 import { modelUsecases } from '../assistant/usecases/models';
 import type { KeySealer } from '../assistant/ports';
 import { assistantUsecases } from '../assistant';
-import { assistantFunctions } from '../assistant/functions';
+import { assistantFunctions, workbenchPort } from '../assistant/functions';
+import { workingSet } from '../assistant/workingset';
 import { assistantUnits, personKey } from '../modules/entities/domain';
 import { staff } from './people';
 import { postgresJobQueue, postgresPeople } from '../scheduler/adapters/postgres';
 import { createScheduler } from '../scheduler/usecases';
 import { signInData } from './sign-ins';
 import { readInviteePhotos } from '../modules/calendar/adapters/postgres';
-import { postgresThreadStore } from '../threads/adapters/postgres';
+import { personStanding, postgresThreadStore } from '../threads/adapters/postgres';
+import { ownUsecases } from '../threads/usecases/own';
+import { OWN_CONNECTOR } from '../threads/own-connector';
 import { cancelDurable, moveToRunningVersion } from '../dbos/start';
 import { ledger } from './durable';
 import {
@@ -70,13 +74,17 @@ import { TALKS_CAPABILITY } from '../modules/talk-seam/capabilities';
 import type { AuthenticatedContext, DayView, TalksResult } from '@clew/contracts';
 import { systemContext } from '../system-context';
 import { cardDecisions } from '../threads/usecases/decisions';
+import { entityActionUsecases } from '../modules/entities/actions';
 import { startedCards } from '../threads/usecases/started';
 import { askUsecases } from '../threads/usecases/asks';
 import { createHash } from 'node:crypto';
 import { executions } from './executions';
 import { reviewDocuments } from './documents';
 import { answeredAsRead, sentAsRead, threadAccess, visibleThread } from '../threads/access';
-import { refresh } from './refresh';
+import { refresh, scanning } from './refresh';
+import { executionStore } from './executions';
+import { standingSession } from '../auth';
+import { latestSession } from '@clew/db/auth';
 import { personKeys } from './person-keys';
 import { postgresAttention } from '../threads/adapters/attention-postgres';
 import { logPort } from '../logging';
@@ -136,7 +144,12 @@ const threadCore = threadUsecases({
 const attentionStore = postgresAttention();
 export const threads = {
   ...threadCore,
-  ensureThreads: refresh.request,
+  // The person's own ask for their work items: their sources' refresh, and whether a standing task of theirs is set off
+  // or waits for them to be here (D176 item 9, `own.present`), which never fails the ask.
+  ensureThreads: async (persona: AuthenticatedContext) => {
+    await refresh.request(persona);
+    await own.present(persona).catch(error => ownFailed('assistant: standing tasks not looked at', error));
+  },
   attentionFor: async (p: Parameters<typeof threadCore.attentionFor>[0]) => ({
     ...(await threadCore.attentionFor(p)),
     ...(await attentionStore.day(p.id, clock().toISOString())),
@@ -380,23 +393,143 @@ export const models = modelUsecases({
   health: modelHealth,
   clock,
 });
+/**
+ * The assistant's own data, which is the person's (D176 item 9): its reminders and notes, over the thread store, each
+ * reminder's scheduled job committed with it. A reminder come due is brought to a person Clew still reaches: enabled,
+ * with a grant, and able to see the assistant's own work items, read fresh as a timer's authority is. An operator's
+ * erasure asks whether the person is held and still active.
+ */
+const ownFailed = logPort('assistant', 'warn');
+export const own = ownUsecases({
+  store,
+  registry,
+  clock,
+  ids,
+  reaches: async personId => {
+    const persona = await systemContext(personId, 'system:assistant-task');
+    if (!persona) return false;
+    await refreshConnectors();
+    return registry.visible(audiencedActorOf(persona), OWN_CONNECTOR);
+  },
+  standing: personStanding,
+  // What a standing task may be set off by (D176 item 9): the sources the person's refresh scans, by their names.
+  sources: persona => scanning.sources(persona),
+  system: connector => scanning.system(connector),
+  // Whether the person is here (D103 item 4): their most recently active session, and the person as Clew acts for them
+  // behind it, their current grant with that session's delegate, so a delegated connector is read as them. Nothing of
+  // the session is kept with the task.
+  presence: async personId => {
+    const digest = await latestSession(personId, clock());
+    const session = digest ? await standingSession(digest) : undefined;
+    if (!session || session.personId !== personId) return undefined;
+    const persona = await systemContext(personId, 'system:assistant-task');
+    if (!persona) return undefined;
+    return { lastActiveAt: session.lastActiveAt, persona: { ...persona, delegate: session.delegate } };
+  },
+  // The assistant's answer, asked as the person in a conversation of theirs under the run's own key, so a run asked
+  // twice asks once (WD-L3). The answer's record of whom it is about is the stored answer's, found by when it was saved
+  // and what it said, as a reply's copy is; where it cannot be found, it is about more than Clew can tell (D150).
+  answer: async (persona, { task, text, key }, signal) => {
+    const answered = await assistant.converse(persona, { text, turn: key }, { signal }, { standing: { task } });
+    const saved = ((await store.readThread(persona.id, answered.conversationId))?.messages ?? []).find(
+      m => m.role === 'assistant' && m.createdAt === answered.answer.at && m.body === answered.answer.body,
+    );
+    return {
+      conversation: answered.conversationId,
+      body: answered.answer.body,
+      meta: saved
+        ? saved.meta
+        : {
+            access: {
+              connectors: [],
+              capabilities: [],
+              authorizationVersion: persona.authorizationVersion,
+              aboutMore: true,
+            },
+          },
+    };
+  },
+  wait: ms =>
+    new Promise<void>(resolve => {
+      setTimeout(resolve, ms).unref();
+    }),
+  // The activity's joins (D176 items 8 and 9): a work item as the person may read it now, the item an action was
+  // decided on (the execution's own record, which its approval row names), and the rule's names as they stand.
+  item: async (persona, id) => {
+    const thread = await threads.threadFor(persona, id);
+    return thread ? { id: thread.id, title: thread.title } : undefined;
+  },
+  actionItem: async (personId, executionId) => {
+    const execution = await executionStore.read(executionId);
+    return execution?.personId === personId ? execution.presentation?.threadId : undefined;
+  },
+  rule: (connector, capability) => {
+    const found = registry.find(capability);
+    const source = registry.connector(connector);
+    return found && source && found.connector === source
+      ? { system: source.source || connector, action: found.capability.title || capability }
+      : undefined;
+  },
+  log: ownFailed,
+});
+/**
+ * The actions that stand by themselves as Clew's assistant starts them for the person (D176 item 3): the same use case
+ * and bindings as an entrance's card and the actions dialog (`entities.ts`), built here because that file reads
+ * `threads` from this one. Only the actions about nobody are used: no entity is opened from here.
+ */
+const standaloneActions = entityActionUsecases({
+  open: async () => undefined,
+  standalone: async persona => {
+    await registry.refreshGovernance();
+    return registry.standaloneActions(audiencedActorOf(persona));
+  },
+  start: (persona, capability, input, context) => threads.startCard(persona, capability, input, context),
+  effect: (persona, capability, input, connector) => threads.effectFor(persona, capability, input, connector),
+  clock,
+});
 export const assistant = assistantUsecases({
   store,
   registry,
   calendar,
   models: { resolve: models.resolve, health: modelHealth },
+  // Its reminders and notes for the person (D176 item 9), what its own tools write.
+  own,
+  // Leave the automatic decision port unbound until personal mandates are persisted and checked
+  // both at approval and dispatch. An installation-wide switch alone cannot delegate a person's authority.
+  // The actions that stand by themselves the person may start (D176 item 3): found and prepared by the assistant as
+  // data, started through the person's own start with the assistant named, and nothing sent.
+  actions: {
+    list: async persona => (await standaloneActions.standalone(persona)).actions,
+    start: (persona, capability, values, by) => standaloneActions.startAlone(persona, capability, values, { by }),
+  },
   clock,
   ids,
   log: logPort('assistant', 'error'),
   trace: currentTraceId,
+  // The model writes the title of a conversation a question starts, beside the turn's own call.
+  titles: true,
   // `run`, `handover`, `people` and `start` as the unit suite binds them too (`assistantFunctions`, AM-13).
   units: async persona => assistantUnits(await staff.reach(persona)),
+  // What a page that holds several things shows the asker, by its kind (D136 item 1): an entrance at its view and a
+  // guidance page (`entrance-page:<entrance>/<page>`), read by the entrances module as the asker, by name only.
+  pages: {
+    entrance: (persona, key, part) => entrances.shown(persona, key, part),
+    'entrance-page': async (persona, key) => {
+      const [slug, page, ...rest] = key.split('/');
+      return slug && page && !rest.length ? entrances.shownPage(persona, slug, page) : undefined;
+    },
+  },
   ...assistantFunctions({
     registry,
     people: { reach: staff.reach, userNameOf: personKey },
     start: (persona, capability, input, context) => threads.startCard(persona, capability, input, context),
   }),
 });
+/**
+ * A conversation's working material outside a turn (D176 item 5): a file handed in, what a space or a conversation
+ * holds, an item removed, through the person's workbench as the assistant reaches it.
+ */
+export const conversationMaterial = workingSet({ store, registry, workbench: workbenchPort(registry), clock, ids });
 /** The models' health probe (D8), started by main.ts beside the server: once at boot, then every minute. */
 export const startAssistantProbe = (intervalMs = 60_000) => {
   const probeFailed = logPort('models', 'error');
@@ -435,6 +568,10 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
+  // Audience entrances (D178): what an offered manifest would break of their items, and who keeps one, who may read the
+  // units and groups to choose an audience and editors. The connectors' administration imports no module.
+  placements: entrancePlacements,
+  readsAudiences: persona => entrances.keeps(persona),
   transport: serviceTransport({
     assert: (id, uses) => assertionFor(id, uses),
     assertForeign: id => sign('wrong-secret-wrong-secret-' + id, id),
@@ -462,10 +599,13 @@ registry.setRefresh(refreshConnectors);
 export const scheduler = createScheduler({
   jobs: postgresJobQueue({ durable: ledger, move: moveToRunningVersion }),
   people: postgresPeople(),
-  threads,
+  // The nightly scan is no sign that the person is here: it asks for the refresh alone, never a standing task's run.
+  threads: { ...threads, ensureThreads: refresh.request },
   calendar,
   // The nightly clean-up of sign-in machinery (D123).
   signIns: signInData,
+  // A reminder or a standing task of the assistant's come due, and a standing task's run (D176 item 9).
+  own,
   clock,
   log: logPort('scheduler', 'error'),
 });

@@ -61,6 +61,83 @@ assistants. The aim is that they meet the new parts through what they already kn
 9. **On Start the answer is a card under the line and the board stays below it.** The card names what was read, shows
    the question as its heading and the answer, draws the work items it names as the rows "Behöver dig" has, and holds
    "Öppna som samtal" and "Stäng". It shows the newest exchange; the earlier ones are in the conversation.
+   **Amended 2026-12-18 (the product owner): while the answer stands, its card takes the line's place and the line is
+   at the card's foot.** Shown the flow as it was built, the owner found it hard to read, and a second test session
+   found that nothing said the line over the answer continued the conversation. The owner approved the direction
+   drawn on the canvas "Clew · svaret på Start och vägen till Min AI" ("Ja, rätt riktning") and asked for its first
+   step ("Bygg steg 1"): the card stands under the greeting where the line stood, and at its foot the same field
+   asks "Ställ en följdfråga" with the button "Skicka", which continues the card's conversation and never opens
+   another page; under it "Ny fråga" takes the card away with the field emptied. The page has one field at any time
+   and the focus follows it. What the card holds over its foot is unchanged by this step. Review:
+   `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`.
+   **Amended 2026-12-18 (the product owner, "Bygg steg 2"): what the answer rests on is drawn in the card, under the
+   word "Underlag".** The card no longer names what was read in the line over the question, which says "Svar" (or
+   whose answer it is), and it no longer draws the answer with the pane's parts: the line of calls and the row "Visa
+   i samtalet" are the pane's alone (D141 rules 7 and 10). Under the answer's words and the work items it names
+   stands "Underlag": the view the turn recorded as a card that is open when the answer is written, with its rows
+   read as the person and "Öppna hela listan" to the list's own page; every other read as a row with its name, its
+   system, the number of rows it answered and "Kunde inte läsas" where it failed; what the turn did with its working
+   material; and the sources the answer cites. Nothing folds or unfolds a read but the person. A proposal's week is
+   drawn in the card as on the conversation's page. The step draws only what a turn records today: one view can be
+   read again, so the other reads are rows and cannot be unfolded, and their count is in rows, not in the list's own
+   noun. A turn on its way shows its steps as before.
+   **Amended 2026-12-21 (the product owner, "Bygg steg 3"): every read the answer rests on can be opened under it.**
+   An answer keeps what it rests on read by read (`MessageMeta.evidence`): the capability, how many rows it answered
+   or that it failed, and, for a read that declares its view and whose input is short, the input it was asked with.
+   Never what it answered: unfolding a read makes it again as the person who unfolds it, and the kept input gives no
+   access. The same request made twice is one entry, a failure never stands in for a request that also answered, and
+   two requests of one capability with different inputs are two entries, told apart in their lines by the days their
+   inputs name. Under "Underlag" the view the turn recorded stands first, open when the answer is written; every
+   other read that can be made again is a folded card that is read only when the person unfolds it, once; a read
+   that failed, declares no view or was kept without its input stays a row. The list is the saved answer's alone:
+   the audit row, a log line and the next turn's prompt still carry which reads were made and how many rows, never
+   an input. An answer written before this draws as the step before had it. Still as before: a folded read's line
+   counts in rows until the read is the one drawn open, the pane and the conversation's page draw one view, and
+   nothing says that a read has changed since the answer was written.
+   **Amended 2026-12-21 (the product owner, "Bygg 'Ändrat sedan svaret'"): a read that counts differently now says
+   so.** A read under an answer is made again as the person who looks, while the answer's words stand as written;
+   the review had found an answer that said "0 rader" over a card that said "1 sjukanmälan". Where the read made now
+   counts another number of rows than the turn recorded, the badge "Ändrat sedan svaret" and one line stand over its
+   rows: when it was read again and how many it has, in the view's own noun, and how many there were when the answer
+   was written, each time with its day where the days differ. On Start in every read's fold, on the conversation's
+   page in the answer's card. It is said only where the two counts are of the same thing: the answer kept this very
+   read (the same capability and input) with its count, and a connected system made it, which is never told that a
+   model reads. A read of Clew's own is kept with `modelScope` and never compared, since a list that joins other
+   systems leaves out what an administrator has closed to the assistant (D122 item 4). An equal count says nothing,
+   since it does not prove that the rows are the same; neither does a read that failed, a view without rows, or an
+   answer written before its reads were kept. The line stands inside the read, so the fold the person opened does
+   not move. Nothing refreshes the answer: "Uppdatera svaret" waits for a decision of its own.
+   **Amended 2026-12-22 (the rest of the plan's step 2, and its step 6): the conversation's page gives the same account
+   as the card, and the follow-up is within reach.** An answer that kept its reads with their inputs draws "Underlag"
+   on the conversation's page too, by the same mapping, in the place of its line of calls, its source line and its one
+   card with "Visa allt"; there it is a named group and no landmark, since a conversation holds many. An answer written
+   before that is drawn on the page as it was, and the pane keeps its row "Visa i samtalet". A read's fold offers a way
+   out only where the page it leads to holds more: rows left out, or a search or a choice above them ("Öppna hela
+   listan"), or a record, a detail or a document ("Öppna vyn"). A row whose view names a person by key says the name
+   Clew's directory gives the reader, on every page that draws a view; without one the source's own words stand, and
+   where those are only its key, "Medarbetare". The page's trail passes Min AI. The menu of models is drawn only where
+   there is more than one, in every box that has it, which takes back D36 item 7; each answer still names the model
+   that wrote it. On Start, after a follow-up, the exchange right before stands
+   folded over the newest question; the person alone opens it, and it holds the answer's words with their citations and
+   nothing that can be sent, started or confirmed. "Till följdfrågan" stands beside the card's other buttons where the
+   answer holds what makes a card long, and gives the focus to the field at the card's foot. The field is not docked:
+   Astryx docks a composer against the window (`ChatLayout`), as the page frame's foot does, and either would cover the
+   board under the card.
+   The same day "Uppdatera svaret" (D181) took its place beside "Ändrat sedan svaret", on Start and on the conversation's
+   page, where the answer can be refreshed and nowhere else. The new exchange comes as any answer does there: on Start
+   as the newest, the one before folded over it. A refresh that fails says so where it was pressed.
+   Two reads under one answer that the person has both unfolded say on a row which other read names the same person,
+   "Finns även i ”Frånvarande i dag”": only two lists of connected systems whose views name a person by key, asked with
+   the same input, and matched on that key alone. It is worked out in the browser, reads nothing, is kept nowhere and
+   reaches no model. A row that says nothing claims nothing, since the two may cover different units, and no count or
+   judgement is drawn from it. A view has no way to declare which day its rows are for, so the day is not compared.
+   A read's line tells its three states apart while folded: its count, "Inga …" where it holds nothing, or the badge
+   "Kunde inte läsas". It counts in the view's own word ("4 pass") as soon as the browser has any answer of that read, and
+   in "rader" until then: nothing is read to learn the word, and a fold the person has opened says it once it is folded
+   again. Of a read of Clew's own that the assistant found empty, the line says no count, since the person's may hold
+   something. A read that did not answer is read again as the person by "Läs igen", without a turn: in a fold the browser
+   could not read, and on the row of a read the turn could not make, where its input was kept. No line sums the reads up.
+   Key figures are one group and count no rows.
 10. **A conversation is found under Samtal in the row of pages.** The shell lists no latest conversations. The pane
     continues the person's latest conversation about its subject by itself.
 11. **A phone has no pane**: the corner's button leads to the conversation's page with the subject beside it.

@@ -3,6 +3,7 @@ import { manifest as hr } from '../../connectors/hr/connector.mjs';
 import { manifest as communication } from '../../connectors/communication/connector.mjs';
 import { manifest as incidents } from '../../connectors/incidents/connector.mjs';
 import { manifest as finance } from '../../connectors/finance/connector.mjs';
+import { manifest as timesheet } from '../../connectors/timesheet/connector.mjs';
 import { manifest as phonebook } from '../../connectors/phonebook/connector.mjs';
 import { manifest as qlik } from '../../connectors/qlik/connector.mjs';
 import { createManifest as supportmanagement } from '../../connectors/supportmanagement/connector.mjs';
@@ -31,7 +32,7 @@ const reads = (m: Manifest): ViewEntry[] =>
  * the person (D141 rule 4): the pane beside a page that shows any other read says so; a test offers one with it.
  */
 export const fixtureViews = (): ViewEntry[] => [
-  ...[hr, communication, incidents, finance, phonebook, qlik, supportmanagement()].flatMap(m =>
+  ...[hr, communication, incidents, finance, timesheet, phonebook, qlik, supportmanagement()].flatMap(m =>
     reads(m as unknown as Manifest),
   ),
   { capability: 'clew.search', title: 'Källor' },
@@ -64,7 +65,7 @@ export const fixtureViews = (): ViewEntry[] => [
  * system (D3), and no chip, since none of these systems is a search source. A read without a declared view has none.
  */
 export function manifestView(capability: string): PanelViewSpec | undefined {
-  for (const m of [hr, communication, incidents, finance] as unknown as Manifest[]) {
+  for (const m of [hr, communication, incidents, finance, timesheet] as unknown as Manifest[]) {
     const read = m.capabilities.find(c => c.name === capability && c.kind === 'read');
     if (read?.view)
       return {

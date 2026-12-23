@@ -74,18 +74,29 @@ const today = {
   input: empty,
   output: object({
     date: string,
-    rows: array(object({ ref: string, person: string, start: string, end: string, ward: string, absent: boolean })),
+    rows: array(
+      object({ ref: string, person: string, name: string, start: string, end: string, ward: string, absent: boolean }, [
+        'name',
+        'start',
+        'end',
+        'ward',
+        'absent',
+      ]),
+    ),
   }),
-  // The view (D38): the day's shifts as a table; who works and who is away is the person's, so the model reads a summary.
+  // The view (D38): the day's shifts as a table. A row names the employee by the user name Clew knows them by
+  // (`subject`, D97 item 6), the key the HR system's rows carry too. `absent` is this system's own mark, never the HR
+  // system's absence. Who works and who is away is the person's, so the model reads a summary.
   view: {
     kind: 'table',
-    title: 'person',
+    title: 'name',
     ref: 'ref',
+    subject: { entity: 'person', key: 'person' },
     modelReads: 'summary',
     noun: { one: 'pass', other: 'pass' },
     empty: 'Inga schemarader i dag.',
     fields: [
-      { key: 'person', label: 'Medarbetare' },
+      { key: 'name', label: 'Medarbetare' },
       { key: 'start', label: 'Börjar' },
       { key: 'end', label: 'Slutar' },
       { key: 'ward', label: 'Avdelning' },

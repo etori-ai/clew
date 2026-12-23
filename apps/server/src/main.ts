@@ -39,6 +39,7 @@ import { scimRoutes } from './routes/scim';
 import { SCIM_CONTENT_TYPE, ScimError } from './modules/people/contracts';
 import { staffRoutes } from './routes/staff';
 import { entityRoutes } from './routes/entities';
+import { actionRoutes } from './routes/actions';
 import { entities, entityActions } from './composition/entities';
 import { recordRoutes } from './routes/records';
 import { recordActions } from './composition/records';
@@ -55,6 +56,11 @@ import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
 import { yearPlanRoutes } from './routes/year-plan';
 import { yearPlan } from './composition/year-plan';
+import { entranceRoutes } from './routes/entrances';
+import { favouriteRoutes } from './routes/favourites';
+import { entrances } from './composition/entrances';
+import { toolRoutes } from './routes/tools';
+import { tools } from './composition/tools';
 
 // Local secrets written by `bun run auth:setup`. Never committed, never read by the browser bundle.
 for (const file of ['.env.local']) {
@@ -131,6 +137,9 @@ app.route('/api/people', personPhotoRoutes(directoryPhotoReader(process.env.DIRE
 app.route('/api/entities', entityRoutes({ entities, actions: entityActions }));
 // Actions about a record (D137): what a record's page offers under its title, started or decided as an entity's are.
 app.route('/api/records', recordRoutes({ actions: recordActions }));
+// Actions that stand by themselves, about nobody (the system design for entrances, section 3), started or decided as an
+// entity's are, through the same use cases.
+app.route('/api/actions', actionRoutes({ actions: entityActions }));
 // The talks module's writes (D96), only while Clew's own module answers the talks profile for the person.
 app.route('/api/talks', talkRoutes({ talks, invitations, writable: talksWritable }));
 // The follow-up dialogue (D118), only while Clew's own module is switched on and visible to the person.
@@ -141,6 +150,13 @@ app.route('/api/competence', competenceRoutes({ competence, writable: competence
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
 // The year plan (D168): what a manager's Hem shows today, and their year.
 app.route('/api/year-plan', yearPlanRoutes(yearPlan));
+// Audience entrances (D178): the published entrances a reader may read, and one resolved for them.
+app.route('/api/entrances', entranceRoutes({ entrances }));
+// A person's stars on things of entrances, "Mina verktyg" on their Start: resolved for them whenever they are read.
+app.route('/api/favourites', favouriteRoutes({ entrances }));
+// Tools of connected systems (D179): what the person may run, a tool's form, a run started by their press, its state,
+// result, documents and release. Nothing of a run is kept but its audit row.
+app.route('/api/tools', toolRoutes({ tools }));
 // The shared header (D88): what the person's header connector lists for them.
 app.route('/api/header', headerRoutes);
 app.route('/api', api);

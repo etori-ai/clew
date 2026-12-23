@@ -29,6 +29,7 @@ interface Descriptor {
       unit?: { admits?: readonly string[]; identifiers?: readonly string[] };
       asks?: Ask[];
       effect?: string;
+      undo?: { capability: string; minutes: number };
     }
   >;
   /** The reads Clew makes as the installation (D119); never capabilities. */
@@ -42,6 +43,10 @@ interface Descriptor {
   header?: string | { capability: string };
   /** The assistants profile: the manifest names the listing read in an object; a Connector carries it beside `ask`. */
   assistants?: { list: string };
+  /** The tools profile (D179): the manifest names three of its reads in an object; a Connector carries them beside the run's routes. */
+  tools?: { list: string; describe: string; result: string };
+  /** The workbench profile (D176 item 5): five of its reads, named in an object; a Connector carries them beside the two routes. */
+  workbench?: { material: string; inspect: string; query: string; bars: string; lines: string };
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
   protocol?: number;
 }
@@ -124,7 +129,17 @@ function aboutProblem(
   const about = c.about!;
   if (c.follows)
     return `Capability ${c.name}: follows and about exclude each other; a follower answers for a fact (D97).`;
-  if (c.kinds || PROFILES.some(p => c.name === `${connector.id}.${p}`) || c.name === header || c.name === assistants)
+  const tools = [
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+    ...(connector.workbench ? workbenchReads(connector.workbench) : []),
+  ];
+  if (
+    c.kinds ||
+    PROFILES.some(p => c.name === `${connector.id}.${p}`) ||
+    c.name === header ||
+    c.name === assistants ||
+    tools.includes(c.name)
+  )
     return `Capability ${c.name}: a profile read or the header has a shape of its own and cannot declare about (D97).`;
   if (about.record !== undefined || about.params !== undefined) return recordAboutProblem(c, connector);
   if (about.page !== undefined && connector.kind !== 'core')
@@ -313,6 +328,40 @@ function effectProblem(c: Descriptor['capabilities'][number], connector: Descrip
     return `Capability ${c.name}: effect ${c.effect} takes another input than ${c.name}; it declares the same input schema (D112).`;
   return undefined;
 }
+/** The longest undo window a manifest may declare, in minutes: the protocol's bound on `undoMinutes`. */
+const UNDO_MINUTES_MAX = 1440;
+/**
+ * Why a capability's `undo` (D176 item 8) may not be used: it belongs to an execute and names another execute of the
+ * same connector, the one that takes the write back, for a whole number of minutes the protocol allows. Every problem
+ * starts `undo` after the capability, so the dry run places it at the field.
+ */
+function undoProblem(
+  c: Descriptor['capabilities'][number],
+  connector: Pick<Descriptor, 'capabilities'>,
+): string | undefined {
+  const undo = c.undo!;
+  if (c.kind !== 'execute') return `Capability ${c.name}: undo belongs to an execute (D176).`;
+  if (undo.capability === c.name)
+    return `Capability ${c.name}: undo names the execute itself; it names the execute of this connector that takes the write back (D176).`;
+  const target = connector.capabilities.find(x => x.name === undo.capability);
+  if (!target || target.kind !== 'execute')
+    return `Capability ${c.name}: undo names ${undo.capability}, which is not an execute of this connector (D176).`;
+  if (!Number.isInteger(undo.minutes) || undo.minutes < 1 || undo.minutes > UNDO_MINUTES_MAX)
+    return `Capability ${c.name}: undo gives ${undo.minutes} minutes; it gives a whole number from 1 to ${UNDO_MINUTES_MAX} (D176).`;
+  return undefined;
+}
+/**
+ * The executes of a connector that declare their `undo` (D176 item 8), each with what it declares, in the manifest's
+ * order: the actions an administrator may let Clew's assistant carry out alone ("Får utföras av assistenten"). One whose
+ * declaration the loader refuses is never among them.
+ */
+export function undoableExecutes(
+  connector: Pick<Descriptor, 'capabilities'>,
+): Array<{ name: string; undo: { capability: string; minutes: number } }> {
+  return connector.capabilities.flatMap(c =>
+    c.undo && !undoProblem(c, connector) ? [{ name: c.name, undo: { ...c.undo } }] : [],
+  );
+}
 
 /**
  * Why a view's `byKey` (D127) may not be used, or undefined when it may: the rows name their entity (`subject`), the read
@@ -459,6 +508,10 @@ export function connectorProblems(
       const effect = effectProblem(c, connector);
       if (effect) problems.push(effect);
     }
+    if (c.undo !== undefined) {
+      const undo = undoProblem(c, connector);
+      if (undo) problems.push(undo);
+    }
     schemaProblem(`Capability ${c.name} input`, c.input as object);
     schemaProblem(`Capability ${c.name} output`, c.output as object);
   }
@@ -537,5 +590,133 @@ export function connectorProblems(
         problems.push(`Assistants capability ${c.name} must take no input.`);
     }
   }
+  problems.push(...toolsProblems(connector));
+  problems.push(...workbenchProblems(connector, header));
   return problems;
+}
+
+/** The one input each of the tools profile's reads takes besides nothing (D179 item 2). */
+const TOOLS_INPUT = { describe: 'tool', result: 'run' } as const;
+/**
+ * Why a manifest's `tools` (D179) may not be used: it names three different reads of this manifest, none of them ever
+ * a tool of the model (Clew's model starts no run and reads no result, D179 item 6); `list` takes no input, and
+ * `describe` and `result` take `{ tool }` and `{ run }`, a plain string each and nothing else required, and declare no
+ * view, since their answers have shapes of their own that Clew checks against the profile.
+ */
+function toolsProblems(connector: Descriptor): string[] {
+  const tools = connector.tools;
+  if (!tools) return [];
+  const problems: string[] = [];
+  const named = new Map<string, string>();
+  for (const which of ['list', 'describe', 'result'] as const) {
+    const name = tools[which];
+    const c = connector.capabilities.find(x => x.name === name);
+    if (!c || c.kind !== 'read') {
+      problems.push(`Tools ${which} names ${name}, which is not a read of this manifest (D179).`);
+      continue;
+    }
+    if (named.has(name)) {
+      problems.push(`Tools ${which} names ${name}, which tools.${named.get(name)} names too; name three reads (D179).`);
+      continue;
+    }
+    named.set(name, which);
+    if (c.model)
+      problems.push(`Tools ${which} capability ${name} is never a tool of the model; declare model: false (D179).`);
+    if (which === 'list') {
+      if (menuProblem({ ...c, menu: { label: 'x', icon: 'link' }, view: c.view ?? { kind: 'text', body: 'x' } }))
+        problems.push(`Tools list capability ${name} must take no input (D179).`);
+      continue;
+    }
+    const property = TOOLS_INPUT[which];
+    const required = asSchema(c.input)?.required;
+    if (!plainStringProperty(c.input, property) || (Array.isArray(required) && required.some(r => r !== property)))
+      problems.push(
+        `Tools ${which} capability ${name} takes { ${property} }: a plain string property ${property} of an object input that requires nothing else (D179).`,
+      );
+    if (c.view) problems.push(`Tools ${which} capability ${name} has a shape of its own and declares no view (D179).`);
+  }
+  return problems;
+}
+
+export type ProfileReads = Pick<Descriptor, 'tools' | 'workbench'>;
+/** The five reads of the workbench profile (D176 item 5), in the order a manifest names them. */
+export const WORKBENCH_READS = ['material', 'inspect', 'query', 'bars', 'lines'] as const;
+export type WorkbenchRead = (typeof WORKBENCH_READS)[number];
+/** The names of a workbench profile's five reads. */
+export const workbenchReads = (workbench: Record<WorkbenchRead, string>) =>
+  WORKBENCH_READS.map(which => workbench[which]);
+/** The chart each of the profile's two drawn reads declares (D176 item 5): the same query drawn as bars or as lines. */
+const WORKBENCH_CHARTS = { bars: 'bar', lines: 'line' } as const;
+/**
+ * Why a manifest's `workbench` (D176 item 5) may not be used: it names five different reads of this manifest, none of
+ * them a read with a shape of its own elsewhere (a profile's name, the header, the assistants' or the tools' reads) and
+ * none of them a tool of the model, since Clew's assistant reaches them through its own tools and never shows a
+ * reference. `material`, `inspect` and `query` declare no view, since their answers have shapes of their own that Clew
+ * checks on every call; `bars` and `lines` declare a `series` view over the property `series`, with `chart: 'bar'` and
+ * `chart: 'line'`, so a chart Clew drew under an answer is drawn again from the read.
+ */
+function workbenchProblems(connector: Descriptor, header: string | undefined): string[] {
+  const workbench = connector.workbench;
+  if (!workbench) return [];
+  const problems: string[] = [];
+  const named = new Map<string, string>();
+  const elsewhere = new Set<string>([
+    ...PROFILES.map(p => `${connector.id}.${p}`),
+    ...(header ? [header] : []),
+    ...(connector.assistants ? [connector.assistants.list] : []),
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+  ]);
+  for (const which of WORKBENCH_READS) {
+    const name = workbench[which];
+    const c = connector.capabilities.find(x => x.name === name);
+    if (!c || c.kind !== 'read') {
+      problems.push(`Workbench ${which} names ${name}, which is not a read of this manifest (D176).`);
+      continue;
+    }
+    if (named.has(name)) {
+      problems.push(
+        `Workbench ${which} names ${name}, which workbench.${named.get(name)} names too; name five reads (D176).`,
+      );
+      continue;
+    }
+    named.set(name, which);
+    if (elsewhere.has(name))
+      problems.push(
+        `Workbench ${which} names ${name}, which has a shape of its own elsewhere (a profile, the header, assistants or tools); name a read of the workbench's own (D176).`,
+      );
+    if (c.model)
+      problems.push(
+        `Workbench ${which} capability ${name} is reached only through Clew's workbench entry points; declare model: false (D176).`,
+      );
+    if (which === 'bars' || which === 'lines') {
+      const chart = WORKBENCH_CHARTS[which];
+      const view = c.view;
+      if (view?.kind !== 'series' || view.body !== 'series' || view.chart !== chart)
+        problems.push(
+          `Workbench ${which} capability ${name} declares a series view over the property series with chart: '${chart}' (D176).`,
+        );
+    } else if (c.view)
+      problems.push(`Workbench ${which} capability ${name} has a shape of its own and declares no view (D176).`);
+  }
+  return problems;
+}
+/**
+ * The reads of a connector whose answers are rows, a `table` or a `list` view (D176 item 5): what an administrator may
+ * let be handed to the workbench as a table when an answer is too long for a model ("Svar får räknas på"). A read a
+ * profile gives a shape of its own and reaches only through its entry points is not one: the tools' three, the
+ * workbench's five, the assistants' listing and the header's read. In the manifest's order.
+ */
+export function computableReads(
+  connector: Pick<Descriptor, 'capabilities' | 'tools' | 'workbench' | 'assistants' | 'header'>,
+): string[] {
+  const header = typeof connector.header === 'string' ? connector.header : connector.header?.capability;
+  const own = new Set<string>([
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+    ...(connector.workbench ? workbenchReads(connector.workbench) : []),
+    ...(connector.assistants ? [connector.assistants.list] : []),
+    ...(header ? [header] : []),
+  ]);
+  return connector.capabilities
+    .filter(c => c.kind === 'read' && (c.view?.kind === 'table' || c.view?.kind === 'list') && !own.has(c.name))
+    .map(c => c.name);
 }

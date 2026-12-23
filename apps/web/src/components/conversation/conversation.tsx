@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { stockholmDate, type AskValues } from '@clew/contracts';
+import { notifyManager, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { answersWithRows, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
   Draft,
+  MaterialRef,
   MessageMeta,
   Prepared,
   RecordDraft,
@@ -13,6 +14,8 @@ import type {
   Thread,
   ThreadMessage,
   TurnStep,
+  View,
+  ViewNoun,
   ViewRef,
 } from '@clew/contracts';
 import {
@@ -24,6 +27,7 @@ import {
   Button,
   Card,
   Collapsible,
+  DocumentTextIcon,
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
@@ -53,13 +57,28 @@ import {
   type AnimatedLayout,
   type ChatToolCallItem,
   useMediaQuery,
+  useAnnounce,
 } from '@clew/ui';
 import { mobileQuery } from '../../media';
 import { dayLabel, displayDate, timeRange, weekNumber } from '@clew/calendar/dates';
 import { areasQuery, calendarWeekQuery, entityDetailQuery, threadQuery, viewQuery } from '../../queries';
-import { DeclaredView } from '../views/view';
+import { keys } from '../../query-keys';
+import { DeclaredView, heldNow } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
-import { reviewLabel, staleLabel } from '../views/panel-labels';
+import { consulting, type ConsultOnWay } from './turns';
+import { countedOrNone, reviewLabel, staleLabel } from '../views/panel-labels';
+import {
+  alsoNamed,
+  answeredRows,
+  changedSince,
+  connectedRead,
+  drawsUnderlag,
+  groundsOf,
+  pageHoldsMore,
+  refreshable,
+  type Changed,
+  type OtherRead,
+} from '../../start-answer';
 import { useMarks, useObjectMark } from '../../marks';
 import { FigureLines } from './figure-line';
 import { ActionDialog } from '../work/action-dialog';
@@ -67,14 +86,43 @@ import { api, ApiError } from '../../api';
 import { useDecisionSend } from '../../mutations';
 import { filledIn, type ActionStep } from '../../action-path';
 import { sameDraft } from '../../record-actions';
-import { DraftCard, Drafted, REPLACED, RecordDraftCard, type DraftState } from './drafted';
+import {
+  DraftCard,
+  Drafted,
+  PreparedTool,
+  REPLACED,
+  RecordDraftCard,
+  type Concerned,
+  type DraftState,
+} from './drafted';
+import { entityHref } from '../../person-address';
+import { useSubjectNames } from '../../subject-names';
+import { preparedToolOf } from '../../tool-prefill';
 import { executionStatus } from '../../execution-status';
-import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
-import { isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
+import {
+  answerCard,
+  figureBelongs,
+  rowsSummary,
+  systemSaidBy,
+  type AnswerCard,
+  type ViewRows,
+} from '../../answer-card';
+import { consultedWords, isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
 import { DOT } from '../../dot';
+import {
+  CHART_GONE,
+  MATERIAL_STEPS,
+  chartTableGone,
+  keptWords,
+  materialNames,
+  materialStepWords,
+} from '../../working-material';
 import { itemPageHref, openItemId, rowFacts, rowLine } from '../../work-items';
 import { isWebAddress } from '../../web-address';
 import { withEntry } from '../../panel-address';
+import { AnswerActs } from './acts';
+import { OWN_STEPS } from './acts-state';
+import { actedItems } from '../../receipt-state';
 
 /** An action the assistant filled in (D112 item 8), as the transcript keeps it. */
 export type ActionDraftRef = Draft & { kind: 'action'; actionId: string };
@@ -116,7 +164,17 @@ function ActionDraftCard({
   shownNow.current = item.data;
   const [typed, setTyped] = useState<AskValues | null>(null);
   const decision = useDecisionSend();
+  // Whom the item's rows name, as the item's own "Berör" says them: read before the item is, so the hooks keep their order.
+  const named = (thread?.items ?? []).filter(
+    (i, n, all) => i.subject && all.findIndex(j => j.subject && sameSubject(j.subject, i.subject!)) === n,
+  );
+  const { nameOf } = useSubjectNames(named.map(i => i.subject!));
   if (!thread || !action) return null;
+  const here = window.location.pathname + window.location.search;
+  const concerns: Concerned[] = named.flatMap(i => {
+    const name = nameOf(i.subject!);
+    return name ? [{ name, href: entityHref(i.subject!, here) }] : [];
+  });
   const asks = action.path?.asks ?? [];
   const values = typed ?? draft.values ?? {};
   // What the person did after the draft was written: the receipt read back, a decision on its way, or the item gone.
@@ -168,7 +226,14 @@ function ActionDraftCard({
   if (compact)
     return (
       <>
-        <Drafted title={action.label} filled={filled} state={state} detail={detail} onReview={() => open('effect')} />
+        <Drafted
+          title={action.label}
+          concerns={concerns}
+          filled={filled}
+          state={state}
+          detail={detail}
+          onReview={() => open('effect')}
+        />
         {actionDialog}
       </>
     );
@@ -177,9 +242,10 @@ function ActionDraftCard({
       about={{
         source: thread.trigger.source,
         name: thread.title,
-        href: itemPageHref(thread.id, window.location.pathname + window.location.search),
+        href: itemPageHref(thread.id, here),
       }}
       title={action.label}
+      concerns={concerns}
       filled={filled}
       state={state}
       detail={detail}
@@ -399,7 +465,7 @@ function HandoverOffer({
  * Clew keeps when it was, and the way to the same conversation in the system itself, where it continues with everything
  * that assistant can do. Everything on the surface is that assistant's; Clew offers nothing of its own under it.
  */
-function AssistantAnswer({
+export function AssistantAnswer({
   handover,
   isHeld,
   children,
@@ -444,6 +510,171 @@ function AssistantAnswer({
   );
 }
 type HandoverMeta = Pick<NonNullable<MessageMeta['handover']>, 'source' | 'cites' | 'cut' | 'link'>;
+/**
+ * Over Clew's words about another system's assistant that did not answer, in the place of that assistant's name: the
+ * words are Clew's, never an answer in the assistant's name (D125 item 6).
+ */
+function NotAnswered({ name }: { name: string }) {
+  return (
+    <HStack gap={1} vAlign="center">
+      <Icon icon="warning" size="sm" color="warning" />
+      <Text type="supporting">{`Clew · ${name} svarade inte`}</Text>
+    </HStack>
+  );
+}
+/**
+ * The way on with another system's assistant under its answer (D128 item 3): its exchange beside the transcript, on the
+ * conversation's page only, with how many questions were asked of it there.
+ */
+export interface AsideWay {
+  href: (assistant: string) => string;
+  /** The assistant whose exchange stands beside the transcript now. */
+  open: string | null | undefined;
+  /** How many questions were asked of an assistant in its panel. */
+  asked: (assistant: string) => number;
+}
+/**
+ * Another system's assistant's answer as its own message (D125 item 6, board SamtalEneo): its mark beside it, its name
+ * and its system's over it, its answer on its surface (`AssistantAnswer`) and, on the conversation's page, the way on
+ * with it (`AsideWay`). A handed answer and a consulted one (D177 item 9) are drawn alike. In the assistant's own panel
+ * (`aside`) the panel's heading names it, so its name is unseen and the answer has no link of its own. On its way
+ * (`onWay`) the text is revealed as it is written and the time is not said yet.
+ */
+function OtherAnswer({
+  answer,
+  at,
+  onWay = false,
+  aside = false,
+  headingStart,
+  way,
+}: {
+  answer: { assistant: string; name: string; source: string; body: string } & HandoverMeta;
+  at?: string | undefined;
+  onWay?: boolean;
+  aside?: boolean;
+  headingStart: 2 | 3;
+  way?: AsideWay | undefined;
+}) {
+  const asked = way?.asked(answer.assistant) ?? 0;
+  return (
+    <ChatMessage
+      sender="assistant"
+      avatar={aside ? undefined : <AssistantMark name={answer.name} />}
+      name={
+        aside ? (
+          <VisuallyHidden>{answer.name}</VisuallyHidden>
+        ) : (
+          <AssistantName assistant={answer.assistant} name={answer.name} source={answer.source} />
+        )
+      }
+      metadata={
+        at ? <ChatMessageMetadata timestamp={<Timestamp value={at} format="time" hasTooltip={false} />} /> : undefined
+      }
+    >
+      <AssistantAnswer handover={aside ? { ...answer, link: undefined } : answer} isHeld={onWay && !answer.body}>
+        {!onWay ? (
+          <UntrustedMarkdown headingLevelStart={headingStart}>{keepLines(answer.body)}</UntrustedMarkdown>
+        ) : answer.body ? (
+          <StreamingAnswer text={keepLines(answer.body)} headingLevelStart={headingStart} />
+        ) : (
+          <HeldAnswer />
+        )}
+      </AssistantAnswer>
+      {way && !onWay && (
+        <HStack gap={3} vAlign="center" wrap="wrap">
+          <Button
+            size="sm"
+            variant="secondary"
+            label={`Fortsätt med ${answer.name}`}
+            isDisabled={way.open === answer.assistant}
+            href={way.href(answer.assistant)}
+          />
+          {asked > 0 && (
+            <Text type="supporting">{asked === 1 ? '1 fråga i sidofältet' : `${asked} frågor i sidofältet`}</Text>
+          )}
+        </HStack>
+      )}
+    </ChatMessage>
+  );
+}
+/**
+ * The answers of other systems' assistants that Clew's assistant consulted in its turn without asking first (D177 item
+ * 9; D176 item 3), in the order asked, above Clew's own words. Each is that assistant's own message, drawn as a handed
+ * answer is (`OtherAnswer`): unchanged, with its sources and the way on to its panel. Over it one line says that Clew's
+ * assistant put the person's question to it, so the transcript never reads as the person having sent it there. One
+ * that did not answer is Clew's words under Clew's line for that, as a handed question's is, with no line over it:
+ * whether the question reached that system at all is not known.
+ *
+ * On its way (`onWay`) an answer grows in place as it is written and settles as it is kept, and the rows stand where the
+ * written ones will, so the log speaks each answer once (D36, 4.1.3). The transcript, the pane beside a page and the
+ * answer under Hem's line draw these the same; only the conversation's page has the way on (`way`).
+ */
+export function ConsultedAnswers({
+  consulted,
+  onWay = false,
+  at,
+  headingStart,
+  way,
+}: {
+  consulted: readonly ConsultOnWay[];
+  onWay?: boolean;
+  /** When the turn was written; absent on its way. */
+  at?: string | undefined;
+  headingStart: 2 | 3;
+  way?: AsideWay | undefined;
+}) {
+  return (
+    <>
+      {consulted.flatMap((c, k) =>
+        c.failed
+          ? [
+              <ChatMessage key={`answer-${k}`} sender="assistant" name={<NotAnswered name={c.name} />}>
+                <ChatMessageBubble
+                  variant="ghost"
+                  width="100%"
+                  metadata={
+                    at ? (
+                      <ChatMessageMetadata timestamp={<Timestamp value={at} format="time" hasTooltip={false} />} />
+                    ) : undefined
+                  }
+                >
+                  <UntrustedMarkdown headingLevelStart={headingStart}>{c.body}</UntrustedMarkdown>
+                </ChatMessageBubble>
+              </ChatMessage>,
+            ]
+          : [
+              <ChatSystemMessage key={`line-${k}`}>{consultedWords(c)}</ChatSystemMessage>,
+              <OtherAnswer
+                key={`answer-${k}`}
+                // While it is written nothing but its words is known; its sources and the way on come as it is kept.
+                answer={c.writing ? { assistant: c.assistant, name: c.name, source: c.source, body: c.body } : c}
+                at={at}
+                onWay={onWay}
+                headingStart={headingStart}
+                way={way}
+              />,
+            ],
+      )}
+    </>
+  );
+}
+/**
+ * Whether Clew's assistant added nothing of its own under the answers it consulted (D177 item 9): no words and nothing
+ * else an answer of its draws. Then no empty bubble is drawn, and no message of Clew's at all where it read nothing.
+ */
+export const addsNothing = (m: ThreadMessage): boolean =>
+  !!m.meta?.consulted?.length &&
+  !m.body.trim() &&
+  !m.meta.prepared &&
+  !m.meta.toolStart &&
+  !m.meta.draft &&
+  !m.meta.recordDraft &&
+  !m.meta.sources?.length &&
+  !m.meta.cards?.length &&
+  !m.meta.acts?.length &&
+  !m.meta.view;
+/** Whether a message of Clew's is drawn for a written turn: not one that consulted, added nothing and read nothing. */
+export const drawsOwn = (m: ThreadMessage): boolean => !addsNothing(m) || !!m.meta?.reads?.length;
 
 /** The sources an answer cites (D26): `[n]` in the body becomes a numbered citation that opens the document; the first source's owner and review date are named under the answer, in supporting (artboard 7). */
 function Sources({ sources }: { sources: SourceCitation[] }) {
@@ -479,7 +710,7 @@ function Sources({ sources }: { sources: SourceCitation[] }) {
 /** Under an answer: where it came from and, when a model wrote it, which one (D24), so a changed model is visible. A cited answer names its source in `Sources`, once. */
 const answerFooter = (meta: MessageMeta | undefined) =>
   (meta?.model ? `Svar från ${meta.model.title}` : undefined) || undefined;
-const citationSources = (sources: SourceCitation[]) =>
+export const citationSources = (sources: SourceCitation[]) =>
   Object.fromEntries(
     sources.map(s => [String(s.n), { title: s.label, ...(s.link && isWebAddress(s.link) ? { url: s.link } : {}) }]),
   );
@@ -491,12 +722,18 @@ const seconds = (ms: number) =>
 /** The step a handed-over turn shows (`HANDOVER_STEP` on the server): no capability of that name exists. */
 const HANDOVER_STEP = 'clew.handover';
 /**
- * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
- * answered; one that failed says so. A question handed to another system's assistant is already said as a verb
- * ("Frågar …").
+ * A step whose title is already its whole sentence, as the server words it for each status: a question handed to
+ * another system's assistant ("Frågar …"), what the turn did with its working material ("Tittar på …", D176 item 5)
+ * and what the assistant did in its own data ("Sätter en påminnelse", D176 item 8).
  */
-const callWords = (title: string, status: TurnStep['status'], handover = false) =>
-  handover
+const saysItself = (capability: string) =>
+  capability === HANDOVER_STEP || MATERIAL_STEPS.has(capability) || OWN_STEPS.has(capability);
+/**
+ * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
+ * answered; one that failed says so. A step that says itself (`saysItself`) is its title alone.
+ */
+const callWords = (title: string, status: TurnStep['status'], own = false) =>
+  own
     ? title
     : status === 'running'
       ? `Läser ${title}`
@@ -510,7 +747,7 @@ const callWords = (title: string, status: TurnStep['status'], handover = false) 
  */
 const stepCall = (s: TurnStep): ChatToolCallItem => ({
   key: s.id,
-  name: callWords(s.title, s.status, s.capability === HANDOVER_STEP),
+  name: callWords(s.title, s.status, saysItself(s.capability)),
   target: s.source,
   status: s.status,
   ...(s.ms !== undefined && s.status !== 'running' ? { duration: seconds(s.ms) } : {}),
@@ -568,9 +805,12 @@ export function PreparedRow({
   );
 }
 /**
- * Where an answer beside a page needs more room than the pane has (D141 rules 7 and 10; canvas board AskArende-more):
- * a view, a proposals' week and the sources an answer cites are drawn on the conversation's page, and the pane draws one
- * row that says what it is and leads there. It is also where a person meets what the conversation's page is for.
+ * Where an answer in the pane beside a page needs more room than the pane has (D141 rules 7 and 10; canvas board
+ * AskArende-more): a view, a proposals' week and the sources an answer cites are drawn on the conversation's page, and
+ * the pane draws one row that says what it is and leads there. It is also where a person meets what the conversation's
+ * page is for. The pane's only: the answer's card on Start is as wide as the page and draws them itself, under
+ * "Underlag" (room `card`; the product owner, 2026-12-18, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`).
  */
 function NeedsRoom({ words, href }: { words: string[]; href: string }) {
   return (
@@ -600,23 +840,46 @@ const viewWords = (card: Extract<AnswerCard, { kind: 'open' | 'folded' }>) =>
 /** What an answer cites, in words for that row: the first source, and how many more. */
 const sourceWords = (sources: SourceCitation[]) =>
   sources.length === 1 ? `Källa: ${sources[0]!.label}` : `Källor: ${sources[0]!.label} och ${sources.length - 1} till`;
-/** The proposals' week in the transcript (D32): the week's meetings with the drawn times among them, as a list in a ghost bubble, after the `ai-chat` template's card-in-a-bubble. */
-function ProposalWeek({ thread }: { thread: Thread }) {
+/**
+ * The proposals' week in the transcript (D32): the week's meetings with the drawn times among them, as a list in a ghost
+ * bubble, after the `ai-chat` template's card-in-a-bubble. `bare` draws it without the bubble, where the card it stands
+ * in is its frame (the answer's card on Start), as `AfterTheTurns` draws its other parts there.
+ */
+function ProposalWeek({
+  thread,
+  bare = false,
+  dayHeadingLevel = 2,
+}: {
+  thread: Thread;
+  bare?: boolean;
+  /**
+   * Part of the answer, whose own headings start at 2 under the conversation's h1, and at 3 under the h2 of the answer's
+   * card on Start: a day is never two levels down.
+   */
+  dayHeadingLevel?: 2 | 3;
+}) {
   const week = useQuery({ ...calendarWeekQuery(thread.week ?? ''), enabled: !!thread.week });
   const events = week.data?.events ?? EMPTY_EVENTS;
   if (!thread.week) return null;
+  const list = (
+    <EventList
+      from={thread.week}
+      items={agendaItems(events, thread.proposals)}
+      dayHeadingLevel={dayHeadingLevel}
+      label={`Vecka ${weekNumber(thread.week)} med förslagen`}
+      accessiblePath="Förslagen bekräftas i ärendet."
+    />
+  );
   return (
     <ChatMessage sender="assistant" name={<VisuallyHidden>Assistenten</VisuallyHidden>}>
-      <ChatMessageBubble variant="ghost" width="100%">
-        <EventList
-          from={thread.week}
-          items={agendaItems(events, thread.proposals)}
-          // Part of the answer, whose own headings start at 2 under the conversation's h1: a day is never two levels down.
-          dayHeadingLevel={2}
-          label={`Vecka ${weekNumber(thread.week)} med förslagen`}
-          accessiblePath="Förslagen bekräftas i ärendet."
-        />
-      </ChatMessageBubble>
+      {bare ? (
+        // The message's own content is as wide as what it holds; the week takes the card's width, as the answer does.
+        <VStack width="100%">{list}</VStack>
+      ) : (
+        <ChatMessageBubble variant="ghost" width="100%">
+          {list}
+        </ChatMessageBubble>
+      )}
     </ChatMessage>
   );
 }
@@ -634,7 +897,8 @@ function TurnCard({ id, render }: { id: string; render: (thread: Thread) => Reac
  * names, every one of them; or, where the answer is about the read as a whole, its first few. The rows come from the
  * source in the order it gives them, which is the order the answer's sentence implies; the web never sorts them again.
  * They never come from the model's text or the stored conversation. A read that fails leaves the button alone, so the
- * whole view can still be opened. A figure is drawn above it only where the figure belongs to this read (`opens`) and
+ * whole view can still be opened, except a chart whose table is gone (`chartTableGone`), which says so in its place. A
+ * figure is drawn above it only where the figure belongs to this read (`opens`) and
  * the card is the read as a whole (D54).
  */
 /**
@@ -686,11 +950,168 @@ function TurnCardRows({ ids, hrefFor }: { ids: string[]; hrefFor: (id: string) =
   );
 }
 const EMBED_ROWS = 5;
+/** The read an answer's open card makes, once: the card and the answer's calls ask for it by the same key. */
+const embedRead = (view: Pick<ViewRef, 'capability' | 'input'>) => ({
+  ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
+  retry: false as const,
+});
+/** A time in a sentence, written as the transcript writes a message's time. */
+const ClockTime = ({ value }: { value: string }) => (
+  <Timestamp value={value} format="time" hasTooltip={false} type="inherit" color="inherit" />
+);
+/**
+ * Over a read drawn again under its answer, where it counts differently now than when the answer was written ("Ändrat
+ * sedan svaret"; the product owner, 2026-12-21, `changedSince`): the answer's words stay as they were written, and this
+ * line says that the rows under it were read again, when, and how many there were when the answer was written. Each
+ * time says its day where the two fall on different days. Ordinary text drawn with the rows it explains, so the log
+ * says it with them, once. `refresh` is the way to an answer that holds, where the answer can be refreshed (D181).
+ */
+function ChangedSince({
+  changed,
+  readAt,
+  at,
+  refresh,
+}: {
+  changed: Changed;
+  readAt: string;
+  at: string;
+  refresh?: ReactNode;
+}) {
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Badge variant="warning" label="Ändrat sedan svaret" />
+      <Text type="supporting">
+        {`Lästes om ${changed.days ? `${changed.days.now} ` : ''}kl. `}
+        <ClockTime value={readAt} />
+        {` och har ${changed.now}. När svaret skrevs ${changed.days ? `${changed.days.then} ` : ''}kl. `}
+        <ClockTime value={at} />
+        {` var de ${changed.then}.`}
+      </Text>
+      {refresh}
+    </HStack>
+  );
+}
+/**
+ * "Uppdatera svaret" beside "Ändrat sedan svaret" (D181; plan step 4): the person's own press asks the question again as
+ * a turn that only reads, in the same conversation; this answer is never changed. It cannot be pressed while a turn is
+ * running, and a refresh that did not go through says so here, where it was pressed, as text the log reads once.
+ */
+function RefreshAnswer({
+  answerId,
+  read,
+  onPress,
+}: {
+  answerId: string;
+  read: string;
+  onPress?: (() => void) | undefined;
+}) {
+  const talk = useConversation();
+  const failed = talk.refreshFailed;
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Uppdatera svaret"
+        isDisabled={talk.busy || !!talk.waiting}
+        onClick={event => {
+          const pressed = event.currentTarget;
+          void talk.refreshAnswer(answerId, read, () => document.activeElement === pressed);
+          onPress?.();
+        }}
+      />
+      {failed?.answerId === answerId && failed.read === read && (
+        <HStack gap={1} vAlign="center">
+          <Icon icon="warning" color="warning" size="sm" />
+          <Text>{failed.message}</Text>
+        </HStack>
+      )}
+    </>
+  );
+}
+/**
+ * The view's own word for a read's rows ("pass"), where the person's browser already has an answer of that read, with
+ * whatever input: the word is the view's, the same for all of them. The catalogue does not say it, so it is unknown until
+ * then, and nothing is read to learn it.
+ */
+function useKnownNoun(capability: string): ViewNoun | undefined {
+  const client = useQueryClient();
+  const cache = client.getQueryCache();
+  return useSyncExternalStore(
+    useCallback(heard => cache.subscribe(notifyManager.batchCalls(heard)), [cache]),
+    () => {
+      for (const [, answer] of client.getQueriesData<{ view?: View }>({ queryKey: keys.viewRead(capability) }))
+        if (answer?.view && 'noun' in answer.view && answer.view.noun) return answer.view.noun;
+      return undefined;
+    },
+  );
+}
+/** The same for the line of a fold: learnt while it is folded and kept while it is open, so a read its unfolding made does not change its name under the focus. */
+function useFoldNoun(capability: string, open: boolean): ViewNoun | undefined {
+  const known = useKnownNoun(capability);
+  const [noun, setNoun] = useState(known);
+  if (!open && known && known !== noun) setNoun(known);
+  return noun;
+}
+/**
+ * One read a person may try again where it stands (plan step 5): made again by the browser as the person, never by a
+ * model. `tried` is whether they have, `failing` that the last answer was a failure. A new failure changes nothing on
+ * the page, so it is announced; rows that come are said by the log they arrive in.
+ */
+function useReadAgain(view: ViewRef, enabled: boolean) {
+  const announce = useAnnounce();
+  const read = useQuery({ ...embedRead(view), enabled });
+  const [broke, setBroke] = useState(false);
+  if (read.isError && !broke) setBroke(true);
+  const [tried, setTried] = useState(false);
+  return {
+    read,
+    broke,
+    tried,
+    failing: !read.isSuccess,
+    again: async () => {
+      setTried(true);
+      if ((await read.refetch()).isError) announce(`${view.title} kunde inte läsas den här gången heller.`);
+    },
+  };
+}
+/** The state and the button of a read that did not answer. The button stays once it has, so the focus is never dropped. */
+function ReadAgain({
+  title,
+  failing,
+  busy,
+  onAgain,
+}: {
+  title: string;
+  failing: boolean;
+  busy: boolean;
+  onAgain: () => void;
+}) {
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      {failing && <Badge variant="warning" label="Kunde inte läsas" />}
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Läs igen"
+        aria-label={`Läs igen: ${title}`}
+        isLoading={busy}
+        onClick={onAgain}
+      />
+    </HStack>
+  );
+}
+/** The words of the way from a read under "Underlag" to its page, by the kind of its view: a list's whole, or the view. */
+const openWords = (kind: string | undefined) => (answersWithRows(kind) ? 'Öppna hela listan' : 'Öppna vyn');
 function ViewEmbed({
   view,
   rows,
   at,
+  answered,
   framed = true,
+  headless = false,
+  refresh,
+  alsoIn,
   hrefFor,
   onShowAll,
 }: {
@@ -698,25 +1119,62 @@ function ViewEmbed({
   rows?: ViewRows | undefined;
   /** When the answer was written, which a figure line is said against. */
   at: string;
+  /**
+   * How many rows the answer's own read of this view answered when it was written, where that count can be laid beside
+   * the read made now (`answeredRows`): where the two differ, "Ändrat sedan svaret" stands over the rows (`changedSince`).
+   */
+  answered?: number | undefined;
   /** In a card of its own; a folded card is the card itself. */
   framed?: boolean;
+  /**
+   * In a read's fold under "Underlag" (`ReadFold`; the product owner, 2026-12-18): the fold's line has said the read's
+   * name, its system and its count, so the view draws no header, and the way to the view's own page stands under the
+   * rows, named by the read it leads to, where that page holds more than the fold (`pageHoldsMore`).
+   */
+  headless?: boolean;
+  /** "Uppdatera svaret", drawn only with "Ändrat sedan svaret" (D181). */
+  refresh?: ReactNode;
+  /** In which other reads under the answer a row's person is named (`alsoNamed`). */
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
   /** Where the view and its rows lead (D116): a list to its own page, one thing beside the page. */
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
-  const read = useQuery({
-    ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
-    retry: false,
-  });
+  const read = useQuery(embedRead(view));
+  // The view's kind, for the words of the way to its page: from the read, else, where it failed, from the catalogue.
+  const catalogue = useQuery(areasQuery).data?.views;
   const figure = figureBelongs(view, rows);
   // A cut list unfolds in the card on the person's own press (the product owner, 2026-11-16): the answer no longer
   // repeats the rows, so the card is where all of them are read.
   const [whole, setWhole] = useState(false);
   if (read.isPending) return null;
+  // A chart of the working material whose table has expired or was taken away (D176 item 5) cannot be drawn again, and
+  // its whole read would be refused too: the answer says so in a line of its own, as it says a table it kept.
+  if (chartTableGone(view.capability, read.error))
+    return (
+      <Text type="supporting" as="p">
+        {CHART_GONE}
+      </Text>
+    );
+  // Under "Underlag" the way to the view's own page says what it opens: a list's whole, or the view (D116). Two of them
+  // stand in one answer, so each is named by its read as well.
+  const kind = read.data?.view?.kind ?? catalogue?.find(v => v.capability === view.capability)?.kind;
+  const openLabel = openWords(kind);
+  const openPage = (
+    <Button
+      size="sm"
+      variant="secondary"
+      label={openLabel}
+      aria-label={`${openLabel}: ${view.title}`}
+      {...(hrefFor ? { href: hrefFor(view) } : { onClick: onShowAll })}
+    />
+  );
   if (!read.data?.view)
     return (
       <HStack>
-        {hrefFor ? (
+        {headless ? (
+          openPage
+        ) : hrefFor ? (
           <Button size="sm" label="Visa allt" href={hrefFor(view)} />
         ) : (
           <Button size="sm" label="Visa allt" onClick={onShowAll} />
@@ -730,18 +1188,39 @@ function ViewEmbed({
       output={read.data.output}
       {...(marks ? { only: marks } : whole ? {} : { limit: EMBED_ROWS })}
       heading={view.title}
+      headless={headless}
+      alsoIn={alsoIn}
       onShowAll={onShowAll}
       showAllHref={hrefFor?.(view)}
       {...(hrefFor ? { hrefFor } : {})}
     />
   );
   const more = !marks && !whole && (rows?.count ?? 0) > EMBED_ROWS;
-  const body = more ? (
+  const showAll = more && (
+    <Button size="sm" variant="secondary" label={`Visa alla ${rows!.count}`} onClick={() => setWhole(true)} />
+  );
+  // Where the read counts differently now than when the answer was written, the line that says so stands over its rows.
+  const changed = changedSince(answered, read.data, read.dataUpdatedAt, at);
+  const mark = changed && (
+    <ChangedSince changed={changed} readAt={new Date(read.dataUpdatedAt).toISOString()} at={at} refresh={refresh} />
+  );
+  const leads = headless && pageHoldsMore(read.data.view, read.data.output, rows, EMBED_ROWS);
+  const body = headless ? (
     <VStack gap={2}>
+      {mark}
       {drawn}
-      <HStack>
-        <Button size="sm" variant="secondary" label={`Visa alla ${rows!.count}`} onClick={() => setWhole(true)} />
-      </HStack>
+      {(showAll || leads) && (
+        <HStack gap={2} wrap="wrap">
+          {showAll}
+          {leads && openPage}
+        </HStack>
+      )}
+    </VStack>
+  ) : more || mark ? (
+    <VStack gap={2}>
+      {mark}
+      {drawn}
+      {more && <HStack>{showAll}</HStack>}
     </VStack>
   ) : (
     drawn
@@ -764,18 +1243,23 @@ function ViewEmbed({
 function FoldedCard({
   card,
   at,
+  answered,
   animatedLayout,
   hrefFor,
   onShowAll,
 }: {
   card: Extract<AnswerCard, { kind: 'folded' }>;
   at: string;
+  /** What the answer counted of the card's read, to be laid beside the read made now (`answeredRows`). */
+  answered?: number | undefined;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
+  const noun = useFoldNoun(card.view.capability, open);
+  const line = [card.view.source, rowsSummary(card.rows, noun)].filter(Boolean).join(DOT);
   return (
     <Card padding={3}>
       <Collapsible
@@ -789,12 +1273,20 @@ function FoldedCard({
         trigger={
           <>
             <Text weight="semibold">{card.view.title}</Text>
-            <Text type="supporting">{` · ${card.summary}`}</Text>
+            {line && <Text type="supporting">{` · ${line}`}</Text>}
           </>
         }
       >
         {asked && (
-          <ViewEmbed view={card.view} rows={card.rows} at={at} framed={false} hrefFor={hrefFor} onShowAll={onShowAll} />
+          <ViewEmbed
+            view={card.view}
+            rows={card.rows}
+            at={at}
+            answered={answered}
+            framed={false}
+            hrefFor={hrefFor}
+            onShowAll={onShowAll}
+          />
         )}
       </Collapsible>
     </Card>
@@ -804,37 +1296,314 @@ function FoldedCard({
 function AnswerView({
   card,
   at,
+  answered,
   animatedLayout,
   hrefFor,
   onShowAll,
 }: {
   card: AnswerCard | undefined;
   at: string;
+  /** What the answer counted of the card's read, to be laid beside the read made now (`answeredRows`). */
+  answered?: number | undefined;
   animatedLayout?: AnimatedLayout | undefined;
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
   if (card?.kind === 'open')
-    return <ViewEmbed view={card.view} rows={card.rows} at={at} hrefFor={hrefFor} onShowAll={onShowAll} />;
+    return (
+      <ViewEmbed
+        view={card.view}
+        rows={card.rows}
+        at={at}
+        answered={answered}
+        hrefFor={hrefFor}
+        onShowAll={onShowAll}
+      />
+    );
   if (card?.kind === 'folded')
-    return <FoldedCard card={card} at={at} animatedLayout={animatedLayout} hrefFor={hrefFor} onShowAll={onShowAll} />;
+    return (
+      <FoldedCard
+        card={card}
+        at={at}
+        answered={answered}
+        animatedLayout={animatedLayout}
+        hrefFor={hrefFor}
+        onShowAll={onShowAll}
+      />
+    );
   return null;
+}
+/**
+ * A read an answer rests on, under "Underlag" (the product owner, 2026-12-18, board Svar variant a, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`; every read that can be opened again, the
+ * product owner, 2026-12-21, `groundsOf`): a card that unfolds where it stands, composed as `FoldedCard` is, reading
+ * the read with its own input as the person. The view the newest answer recorded is open from the start and read at
+ * once, with the rows its text may not hold; every other read is folded and read only once the person unfolds it, once:
+ * folding and unfolding again reads nothing more. Nothing opens or closes it but the person. Its line says the read's
+ * name, its system, the days its input names where another read of the same capability stands beside it (`days`), and
+ * its count: a fold open from the start says the whole read's in the view's own word once the read has answered
+ * (`heldNow`: "Inga frånvarande" where it holds nothing), before that what the turn counted; a fold read on
+ * the person's unfolding keeps what the turn counted. What the turn counted is said in the view's own word where the
+ * browser knows it (`useFoldNoun`), learnt only while folded, so the name does not change under the focus. The read is the
+ * embed's own, asked for by the same key (`embedRead`), so it is made once. Where it could not be read now, the fold says
+ * so and offers to read it again; `onRead` tells the section that the person's browser has this read.
+ */
+function ReadFold({
+  view,
+  rows,
+  open: initially,
+  reopened = false,
+  days,
+  at,
+  answered,
+  refresh,
+  alsoIn,
+  onRead,
+  animatedLayout,
+  hrefFor,
+  onShowAll,
+}: {
+  view: ViewRef;
+  rows?: ViewRows | undefined;
+  /** Open and read from the start. */
+  open: boolean;
+  /** Drawn again after the refresh the person pressed for in it did not go through: open as they had it. */
+  reopened?: boolean;
+  days?: string | undefined;
+  at: string;
+  /**
+   * What the answer counted of this read, to be laid beside the read made now (`answeredRows`): said over the rows once
+   * they are read, never in the fold's line, whose name does not change under the focus.
+   */
+  answered?: number | undefined;
+  refresh?: ReactNode;
+  alsoIn?: ReadonlyMap<string, string[]> | undefined;
+  onRead: () => void;
+  animatedLayout?: AnimatedLayout | undefined;
+  hrefFor?: ((view: ViewRef) => string) | undefined;
+  onShowAll: () => void;
+}) {
+  const [open, setOpen] = useState(initially || reopened);
+  const [asked, setAsked] = useState(initially || reopened);
+  useEffect(() => {
+    if (asked) onRead();
+  }, [asked, onRead]);
+  // How it stood when it was drawn: on the conversation's page an answer grows older while the page is open, and neither
+  // the fold nor its line changes for that.
+  const [first] = useState(initially);
+  const { read, broke, failing, again } = useReadAgain(view, asked);
+  // A list read now says what it holds now, or nothing where that is not known; before it has answered, and for a fold
+  // read on the person's unfolding, what the turn counted.
+  const noun = useFoldNoun(view.capability, open);
+  const count = first && read.data?.view ? heldNow(read.data.view, read.data.output) : rowsSummary(rows, noun);
+  const line = [view.source, days, count].filter(Boolean).join(DOT);
+  return (
+    <Card padding={3}>
+      <Collapsible
+        isOpen={open}
+        onOpenChange={next => {
+          setOpen(next);
+          if (next) setAsked(true);
+        }}
+        chevronPosition="start"
+        animatedLayout={animatedLayout}
+        trigger={
+          <>
+            <Text weight="semibold">{view.title}</Text>
+            {line && <Text type="supporting">{` · ${line}`}</Text>}
+          </>
+        }
+      >
+        {asked && (
+          <VStack gap={2}>
+            {broke && !chartTableGone(view.capability, read.error) && (
+              <ReadAgain title={view.title} failing={failing} busy={read.isFetching} onAgain={() => void again()} />
+            )}
+            <ViewEmbed
+              view={view}
+              rows={rows}
+              at={at}
+              answered={answered}
+              framed={false}
+              headless
+              refresh={refresh}
+              alsoIn={alsoIn}
+              hrefFor={hrefFor}
+              onShowAll={onShowAll}
+            />
+          </VStack>
+        )}
+      </Collapsible>
+    </Card>
+  );
+}
+/**
+ * A read an answer rests on that cannot be opened here (`OtherRead`, `groundsOf`): one that did not answer, one
+ * whose view is not declared (D38), one kept without its input (too long to keep), and every read but the view of an
+ * answer written before the reads were kept with their inputs, which keeps only which capability it read and how many
+ * rows it answered. It is named and never unfolds. Its system, the days its input names where another read of the same
+ * capability stands beside it (`days`), and its count follow its name; one that did not answer says so. `end` is the way
+ * to the whole read, where the turn has one (a view that is not declared, or whose rows the answer is not about). One
+ * that did not answer and was kept with its input is a `FailedRead` instead.
+ */
+function ReadRow({
+  read,
+  system,
+  days,
+  end,
+}: {
+  read: OtherRead;
+  system: string | undefined;
+  days?: string | undefined;
+  end?: ReactNode;
+}) {
+  const noun = useKnownNoun(read.capability);
+  const line = [system, days, !read.failed && read.rows !== undefined ? countedOrNone(read.rows, noun) : null]
+    .filter(Boolean)
+    .join(DOT);
+  return (
+    <Card padding={3}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text weight="semibold">{read.title}</Text>
+        {line && <Text type="supporting">{`· ${line}`}</Text>}
+        {read.failed && <Badge variant="warning" label="Kunde inte läsas" />}
+        {end}
+      </HStack>
+    </Card>
+  );
+}
+/**
+ * A read that did not answer the turn, kept with its input (`Ground` `again`; plan step 5): the person may read it again
+ * where it stands, as themselves. Once it answers, its rows stand under its name; the answer's words are what they were.
+ */
+function FailedRead({
+  view,
+  days,
+  at,
+  hrefFor,
+  onShowAll,
+}: {
+  view: ViewRef;
+  days?: string | undefined;
+  at: string;
+  hrefFor?: ((view: ViewRef) => string) | undefined;
+  onShowAll: () => void;
+}) {
+  const { read, tried, failing, again } = useReadAgain(view, false);
+  const line = [view.source, days].filter(Boolean).join(DOT);
+  const has = tried && !!read.data?.view;
+  return (
+    <Card padding={3}>
+      <VStack gap={2}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Text weight="semibold">{view.title}</Text>
+          {line && <Text type="supporting">{`· ${line}`}</Text>}
+          <ReadAgain
+            title={view.title}
+            failing={!tried || failing}
+            busy={read.isFetching}
+            onAgain={() => void again()}
+          />
+        </HStack>
+        {has && <ViewEmbed view={view} at={at} framed={false} headless hrefFor={hrefFor} onShowAll={onShowAll} />}
+      </VStack>
+    </Card>
+  );
+}
+/** One entry under "Underlag": what it draws, told what the section knows of the reads beside it. */
+interface Entry {
+  key: string;
+  /** The read, where its rows may be laid beside another read's (`connectedRead`, `alsoNamed`). */
+  beside?: ViewRef | undefined;
+  draw: (section: { alsoIn: ReadonlyMap<string, string[]> | undefined; onRead: () => void }) => ReactNode;
+}
+/**
+ * What an answer rests on, on Start and on the conversation's page (the product owner, 2026-12-18, board Svar variant
+ * a): under the one word "Underlag", in place of the line of calls and the row "Visa i samtalet" the pane draws, a
+ * list of what the answer read, each in a card of its own (`entries`: a read that can be opened again a fold, any
+ * other a row, `groundsOf`; the product owner, 2026-12-21), and under it the sources the answer cites, in the line the
+ * conversation's page draws. The card on Start holds one, a region; a conversation holds one for each answer, so there
+ * it is a named group and no landmark (`group`).
+ *
+ * Two reads the person's browser has both read here say on their rows which people the other names too (`alsoNamed`; plan
+ * step 7). Nothing is read for that: a folded read is laid beside nothing until the person unfolds it.
+ */
+function Underlag({ entries, sources, group }: { entries: Entry[]; sources: SourceCitation[]; group: boolean }) {
+  const id = useId();
+  const [has, setHas] = useState<ReadonlySet<string>>(new Set());
+  const onRead = useCallback((key: string) => setHas(was => (was.has(key) ? was : new Set(was).add(key))), []);
+  const beside = entries.flatMap(e => (e.beside && has.has(e.key) ? [{ key: e.key, view: e.beside }] : []));
+  const answers = useQueries({ queries: beside.map(b => ({ ...embedRead(b.view), enabled: false })) });
+  const also = alsoNamed(
+    beside.flatMap(({ key, view }, i) => {
+      const answer = answers[i];
+      return answer?.isSuccess && answer.data.view
+        ? [
+            {
+              key,
+              capability: view.capability,
+              title: view.title,
+              input: view.input,
+              view: answer.data.view,
+              output: answer.data.output,
+            },
+          ]
+        : [];
+    }),
+  );
+  return (
+    <VStack gap={2} {...(group ? { role: 'group' } : { as: 'section' as const })} aria-labelledby={id}>
+      <Text type="eyebrow" id={id}>
+        Underlag
+      </Text>
+      {entries.length > 0 && (
+        <VStack gap={2} role="list">
+          {entries.map(e => (
+            <VStack key={e.key} role="listitem">
+              <Drawn entry={e} alsoIn={also.get(e.key)} onRead={onRead} />
+            </VStack>
+          ))}
+        </VStack>
+      )}
+      {sources.length > 0 && <Sources sources={sources} />}
+    </VStack>
+  );
+}
+/** An entry with its own steady `onRead`, so a fold tells the section once. */
+function Drawn({
+  entry,
+  alsoIn,
+  onRead,
+}: {
+  entry: Entry;
+  alsoIn: ReadonlyMap<string, string[]> | undefined;
+  onRead: (key: string) => void;
+}) {
+  const { key } = entry;
+  const read = useCallback(() => onRead(key), [onRead, key]);
+  return <>{entry.draw({ alsoIn, onRead: read })}</>;
 }
 /**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
  * read's title, the system it went to and whether it answered. What the read held is never kept, so nothing more is
- * said. A turn from before the reads were kept names its view, when it had one.
+ * said. The read the answer's card is (`said`, `systemSaidBy`) names no system here: the card under it does. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
+ * its working material (`MessageMeta.materialSteps`, D176 item 5), in the words its steps ended with, each item named
+ * as the conversation names it (`nameOf`); the answer keeps no system for them, so they name none.
  */
 function readCalls(
   m: ThreadMessage,
   titleOf: (capability: string) => string | undefined,
   systemOf: (capability: string) => string | undefined,
+  nameOf: Parameters<typeof materialStepWords>[1],
+  said?: string,
 ): ChatToolCallItem[] {
-  const reads = m.meta?.reads ?? (m.meta?.view ? [{ capability: m.meta.view.capability }] : []);
-  return reads.map((r, i) => {
+  // A turn that kept its material steps kept its reads too: its chart is a step of the material, never a read.
+  const reads =
+    m.meta?.reads ?? (m.meta?.view && !m.meta.materialSteps ? [{ capability: m.meta.view.capability }] : []);
+  const calls = reads.map((r, i) => {
     const status = 'failed' in r && r.failed ? ('error' as const) : ('complete' as const);
     const title = titleOf(r.capability) ?? (m.meta?.view?.capability === r.capability ? m.meta.view.title : undefined);
-    const target = systemOf(r.capability);
+    const target = r.capability === said ? undefined : systemOf(r.capability);
     return {
       key: `${m.id}:${i}`,
       name: title ? callWords(title, status) : status === 'error' ? 'Kunde inte läsa' : 'Läste',
@@ -842,6 +1611,12 @@ function readCalls(
       status,
     };
   });
+  const material = (m.meta?.materialSteps ?? []).map((s, i) => ({
+    key: `${m.id}:material:${i}`,
+    name: materialStepWords(s, nameOf),
+    status: s.failed ? ('error' as const) : ('complete' as const),
+  }));
+  return [...calls, ...material];
 }
 /** Clew's own turn names itself (boards Samtal and SamtalVerktyg); what it read is said by its calls. */
 const CLEW = 'Assistenten';
@@ -872,11 +1647,25 @@ function HeldAnswer() {
  * On its way (`pending`): every read as a call with its own status, and its time once it has answered; the answer's
  * place held until something is known, then its text as it is written; another system's assistant's on a surface of its
  * own. Written (`message`, Clew's own answer): the reads it made, its words with the sources it cites as numbered
- * citations, a prepared decision's row, then what the answer is about. On the conversation's page (`room` `page`) that
- * is the source line, the work items, the view's card and an action's draft as a card under the answer; beside a page
- * (`pane`, `aside`) an action the assistant filled in is a row in the answer, the work items are rows, and a view and
- * the sources need room: one row says what they are and leads to the conversation's page (`wholeHref`). A place that
- * draws the work items its own way gives them as `items` (Hem's rows).
+ * citations, a prepared decision's row, a prepared tool start's row (D176 item 3), then what the answer is about. On the
+ * conversation's page (`room` `page`) that is the source line, the work items, the view's card and an action's draft as
+ * a card under the answer; beside a page (`pane`, `aside`) an action the assistant filled in is a row in the answer,
+ * the work items are rows, and a view and the sources need room: one row says what they are and leads to the
+ * conversation's page (`wholeHref`). A place that draws the work items its own way gives them as `items` (Hem's rows).
+ *
+ * On the conversation's page an answer that kept its reads with their inputs draws the same "Underlag" as the card on
+ * Start, by the same mapping, in the place of its calls, its source line and its view's card (`drawsUnderlag`; plan step
+ * 2, 2026-12-22); an older answer keeps them.
+ *
+ * In the answer's card on Start (`card`, as wide as the page's column; the product owner, 2026-12-18, board Svar
+ * variant a, review `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`) the parts are the pane's,
+ * except what the answer rests on: no calls over a written answer and no row "Visa i samtalet", but under the work
+ * items the section "Underlag", where every read the answer rests on that can be opened again is a fold that unfolds
+ * where it stands (`ReadFold`; the product owner, 2026-12-21): the view the turn recorded open for the newest answer,
+ * every other read folded and read only once the person unfolds it. A read that cannot be opened again is a row that
+ * names it (`ReadRow`): one that failed, or whose view is not declared, and every read but the view of an answer written
+ * before the reads were kept with their inputs (`groundsOf`). Then what the turn did with its working material a row
+ * each, and under them the sources the answer cites. A turn on its way draws its calls as everywhere.
  *
  * The parts stand in the same places on the way and once written, so the calls and the answer's place become the
  * written ones in place: the log speaks the answer once (D36, 4.1.3) and the calls stay as the person left them. `bare`
@@ -898,13 +1687,18 @@ export function AssistantTurn({
   wholeHref,
   viewHref,
   onOpenView,
+  onRefresh,
   animatedLayout,
 }: {
   /** The turn on its way; while there is one it is what is drawn. */
   pending?: PendingTurn | null | undefined;
   /** Clew's own written answer. */
   message?: ThreadMessage | null | undefined;
-  room?: 'page' | 'pane' | 'aside';
+  /**
+   * Where the answer stands: the conversation's page, the pane beside a page, the panel of another system's assistant,
+   * or the answer's card on Start, as wide as the page's column.
+   */
+  room?: 'page' | 'pane' | 'aside' | 'card';
   /** The level of the answer's first heading, under the heading of the place it stands in. */
   headingStart: 2 | 3;
   bare?: boolean;
@@ -922,6 +1716,8 @@ export function AssistantTurn({
   wholeHref?: string | undefined;
   viewHref?: ((view: ViewRef) => string) | undefined;
   onOpenView?: ((view: ViewRef) => void) | undefined;
+  /** The person pressed "Uppdatera svaret" (D181), where the button leaves with the answer: the place moves the focus. */
+  onRefresh?: (() => void) | undefined;
   animatedLayout?: AnimatedLayout | undefined;
 }) {
   const talk = useConversation();
@@ -929,6 +1725,15 @@ export function AssistantTurn({
   const views = useQuery(areasQuery).data?.views;
   const titleOf = (capability: string) => views?.find(v => v.capability === capability)?.title;
   const systemOf = (capability: string) => marks.system(capability.slice(0, capability.indexOf('.')))?.source;
+  // The card is drawn under a written answer on the conversation's own page. Its read is the card's own, asked for by
+  // the same key, so the calls know whether the card came back with its head, which says the system.
+  const card = answerCard(m?.meta, latest);
+  const rests = drawsUnderlag(m?.meta, room);
+  const drawsCard = !!m && room === 'page' && !rests && m.meta?.withheld !== 'about' && !addsNothing(m);
+  const opened = useQuery({
+    ...embedRead(card?.view ?? { capability: '', input: {} }),
+    enabled: drawsCard && card?.kind === 'open',
+  });
   if (pending)
     return (
       <>
@@ -939,7 +1744,9 @@ export function AssistantTurn({
             label={`Assistenten arbetar · ${pending.steps.length} steg`}
           />
         )}
-        {pending.handed ? (
+        {/* While another system's assistant writes the answer Clew's assistant asked for (D177 item 9), that answer's
+            place is the one held, above this; Clew's own words come under it once it is kept. */}
+        {consulting(pending) && !pending.answer ? null : pending.handed ? (
           <AssistantAnswer handover={{ source: pending.handed.source }} isHeld={!pending.answer}>
             {pending.answer ? (
               <StreamingAnswer text={keepLines(pending.answer)} headingLevelStart={headingStart} />
@@ -968,15 +1775,104 @@ export function AssistantTurn({
   // D150: an answer the server no longer sends is a line in its place, wherever an answer is drawn.
   if (m.meta?.withheld === 'about') return <ChatSystemMessage>{WITHHELD_ANSWER}</ChatSystemMessage>;
   const pane = room !== 'page';
-  const calls = readCalls(m, titleOf, systemOf);
-  const card = answerCard(m.meta, latest);
+  // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
+  const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
+  // An answer that adds nothing draws no card, and beside a page the card is not drawn: there the calls keep their systems.
+  const unread = opened.isError || (opened.isSuccess && !opened.data?.view);
+  const calls = readCalls(m, titleOf, systemOf, nameOf, drawsCard ? systemSaidBy(card, unread) : undefined);
+  const sources = m.meta?.sources ?? [];
+  // The way to the whole read of a view the answer does not draw (`answerCard` `button`): at the end of its read's row
+  // under "Underlag", in the words the folds there have, elsewhere with the answer's other buttons.
+  const showLabel =
+    card?.kind !== 'button'
+      ? undefined
+      : rests
+        ? openWords(views?.find(v => v.capability === card.view.capability)?.kind)
+        : card.view.declared
+          ? 'Visa allt'
+          : `Visa ${card.view.title.toLowerCase()}`;
+  const showButton = card?.kind === 'button' && showLabel && (
+    <Button
+      size="sm"
+      label={showLabel}
+      {...(rests ? { 'aria-label': `${showLabel}: ${card.view.title}` } : {})}
+      {...(viewHref ? { href: viewHref(card.view) } : { onClick: () => onOpenView?.(card.view) })}
+    />
+  );
+  // Under "Underlag": every read the answer rests on, a fold where it can be opened again and a row where it cannot
+  // (`groundsOf`), then what the turn did with its working material, whose words say a failure themselves.
+  const grounds = rests
+    ? groundsOf(m.meta, latest, {
+        titleOf,
+        declares: capability => !!views?.find(v => v.capability === capability)?.kind,
+        systemOf,
+      })
+    : [];
+  // The way to the whole read of a view the answer does not draw is under "Underlag": at the end of its read's row, or
+  // inside the read's fold where the answer is about rows the view would not name.
+  const shownInRow = card?.kind === 'button' && grounds.some(g => (g.kind === 'row' ? g.button : g.recorded));
+  // "Uppdatera svaret" beside a read that has changed, where the server would take it and no later answer is its refresh (D181).
+  const renewable = rests && !!talk.conversation && refreshable(talk.conversation, m.id);
+  const failedAt = talk.refreshFailed?.answerId === m.id ? talk.refreshFailed.read : null;
+  const entries: Entry[] = rests
+    ? [
+        ...grounds.map(g => ({
+          key: g.key,
+          beside: g.kind === 'fold' && connectedRead(m.meta, g.view) ? g.view : undefined,
+          draw: ({ alsoIn, onRead }: Parameters<Entry['draw']>[0]) =>
+            g.kind === 'fold' ? (
+              <ReadFold
+                view={g.view}
+                rows={g.rows}
+                open={g.open}
+                reopened={failedAt === g.key}
+                days={g.days}
+                at={m.createdAt}
+                answered={answeredRows(m.meta, g.view)}
+                refresh={renewable ? <RefreshAnswer answerId={m.id} read={g.key} onPress={onRefresh} /> : undefined}
+                alsoIn={alsoIn}
+                onRead={onRead}
+                animatedLayout={animatedLayout}
+                hrefFor={viewHref}
+                onShowAll={() => onOpenView?.(g.view)}
+              />
+            ) : g.again ? (
+              <FailedRead
+                view={g.again}
+                days={g.days}
+                at={m.createdAt}
+                hrefFor={viewHref}
+                onShowAll={() => onOpenView?.(g.again!)}
+              />
+            ) : (
+              <ReadRow read={g.read} system={g.system} days={g.days} end={g.button ? showButton : undefined} />
+            ),
+        })),
+        ...(m.meta?.materialSteps ?? []).map((s, i) => ({
+          key: `material:${i}`,
+          draw: () => (
+            <Card padding={3}>
+              <Text>{materialStepWords(s, nameOf)}</Text>
+            </Card>
+          ),
+        })),
+      ]
+    : [];
+  // Keyed by the answer, so a fold the person closed is not carried over to the next answer's read.
+  const underlag =
+    rests && (entries.length > 0 || sources.length > 0) ? (
+      <Underlag key={m.id} entries={entries} sources={sources} group={room === 'page'} />
+    ) : null;
+  // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
+  if (addsNothing(m)) return <>{rests ? underlag : calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
   // The item a turn's draft belongs to is not drawn whole above the draft (the product owner, 2026-11-16): the draft
   // names it and opens the action's dialog itself.
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;
   // Beside a work item, the item itself is no row of the answer: the row would lead to the page the person is on.
   const here = pane ? openItemId(window.location.pathname, window.location.search) : null;
-  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here);
-  const sources = m.meta?.sources ?? [];
+  // Nor is an item the assistant carried an action out on: the receipt's row is that item (`actedItems`).
+  const acted = actedItems(m.meta?.acts);
+  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here && !acted.has(id));
   const time = (
     <ChatMessageMetadata
       timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />}
@@ -996,6 +1892,10 @@ export function AssistantTurn({
       compact={pane}
     />
   ) : null;
+  // A tool's start the answer prepared (D176 item 3): one card in the answer wherever it stands, with what was filled in
+  // as the message keeps it, live and read again alike (`preparedToolOf`).
+  const tool = preparedToolOf(m);
+  const kept = (m.meta?.material?.items ?? []).filter(i => i.kind === 'table');
   // Beside a page, what needs room is said in one row that leads to the conversation's page (D141 rule 7).
   const roomy = pane
     ? [...(card && card.kind !== 'button' ? [viewWords(card)] : []), ...(sources.length ? [sourceWords(sources)] : [])]
@@ -1011,9 +1911,19 @@ export function AssistantTurn({
         {m.body}
       </UntrustedMarkdown>
       {m.meta?.prepared && (prepared ? prepared(m.meta.prepared) : <PreparedRow prepared={m.meta.prepared} />)}
+      {tool && <PreparedTool start={tool} animatedLayout={animatedLayout} />}
+      {/* A read too long for the model that the turn kept as a table of the working material (D176 item 5): facts only. */}
+      {kept.map(t => (
+        <Text key={t.ref} type="supporting" as="p">
+          {keptWords(t)}
+        </Text>
+      ))}
+      {/* What the assistant carried out alone in the turn (D176 item 8): its receipt, with the way back while there is
+          one, part of the answer wherever it is drawn. */}
+      {m.meta?.acts && m.meta.acts.length > 0 && <AnswerActs acts={m.meta.acts} />}
       {pane && actionDraft}
       {pane && recordDraft}
-      {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}
+      {!pane && !rests && sources.length > 0 && <Sources sources={sources} />}
       {/* A whole work item has no room beside a page: there one item is a row too, its name the link to it. */}
       {items !== undefined ? (
         items
@@ -1025,26 +1935,23 @@ export function AssistantTurn({
       ) : (
         cards.map(id => <TurnCard key={id} id={id} render={renderCard ?? (() => null)} />)
       )}
-      {pane ? (
+      {rests ? (
+        underlag
+      ) : pane ? (
         roomy.length > 0 && wholeHref && <NeedsRoom words={roomy} href={wholeHref} />
       ) : (
         <AnswerView
           card={card}
           at={m.createdAt}
+          answered={card && answeredRows(m.meta, card.view)}
           animatedLayout={animatedLayout}
           hrefFor={viewHref}
           onShowAll={() => onOpenView?.(m.meta!.view!)}
         />
       )}
-      {(card?.kind === 'button' || (!pane && m.meta?.sources?.length)) && (
+      {((card?.kind === 'button' && !shownInRow) || (!pane && m.meta?.sources?.length)) && (
         <HStack gap={2} wrap="wrap">
-          {card?.kind === 'button' && (
-            <Button
-              size="sm"
-              label={m.meta!.view!.declared ? 'Visa allt' : `Visa ${m.meta!.view!.title.toLowerCase()}`}
-              {...(viewHref ? { href: viewHref(m.meta!.view!) } : { onClick: () => onOpenView?.(m.meta!.view!) })}
-            />
-          )}
+          {!shownInRow && showButton}
           {!pane && m.meta?.sources && m.meta.sources.length > 0 && (
             <Button
               size="sm"
@@ -1059,7 +1966,7 @@ export function AssistantTurn({
   );
   return (
     <>
-      {calls.length > 0 && <ChatToolCalls calls={calls} />}
+      {calls.length > 0 && !rests && <ChatToolCalls calls={calls} />}
       {bare ? (
         // Without its bubble the answer still says when it came and which model wrote it, as the transcript does
         // (the product owner, 2026-11-20).
@@ -1086,17 +1993,21 @@ export function AssistantTurn({
 
 /**
  * What stands after the turns (D32, D141 rule 7): the week a proposal answer drew its times in, Clew's own actions to
- * confirm, and what was done, with Ångra while it can be undone. On the conversation's page the week is drawn whole;
- * beside a page it needs room, and one row leads to the conversation's page (`wholeHref`). Nothing of it while a turn is
- * on its way. `bare` draws them without their bubbles, as `AssistantTurn` does.
+ * confirm, and what was done, with Ångra while it can be undone. On the conversation's page and in the answer's card on
+ * Start (`card`, as wide as the page's column; the product owner, 2026-12-18) the week is drawn whole; beside a page it
+ * needs room, and one row leads to the conversation's page (`wholeHref`). Nothing of it while a turn is on its way.
+ * `bare` draws them without their bubbles, as `AssistantTurn` does.
  */
 export function AfterTheTurns({
   room = 'page',
   bare = false,
+  headingStart = 2,
   wholeHref,
 }: {
-  room?: 'page' | 'pane' | 'aside';
+  room?: 'page' | 'pane' | 'aside' | 'card';
   bare?: boolean;
+  /** The level of the week's day headings, the answer's first under the heading of the place it stands in. */
+  headingStart?: 2 | 3;
   wholeHref?: string | undefined;
 }) {
   const talk = useConversation();
@@ -1109,6 +2020,7 @@ export function AfterTheTurns({
   const forslag = useQuery({ ...threadQuery(forslagId ?? ''), enabled: !!forslagId });
   const weekThread = latest?.draft?.thread ?? (forslagId ? (forslag.data ?? null) : null);
   const pane = room !== 'page';
+  const wide = room === 'card';
   const bubble = (content: ReactNode) =>
     bare ? (
       content
@@ -1122,8 +2034,8 @@ export function AfterTheTurns({
       {!pending &&
         weekThread &&
         weekThread.proposals.some(p => p.status === 'proposed') &&
-        (!pane ? (
-          <ProposalWeek thread={weekThread} />
+        (!pane || wide ? (
+          <ProposalWeek thread={weekThread} bare={bare} dayHeadingLevel={headingStart} />
         ) : (
           weekThread.week &&
           wholeHref && (
@@ -1280,8 +2192,16 @@ export function Transcript({
     const handed = m.role === 'user' ? m.meta?.handed : undefined;
     if (!handed?.side) return;
     if (everything.slice(0, at).some(x => x.meta?.handed?.side && x.meta.handed.assistant === handed.assistant)) return;
-    // Its answer in the transcript already leads to the panel and counts what was asked there.
-    if (everything.some(x => !isSide(x) && answeredBy(x)?.assistant === handed.assistant)) return;
+    // Its answer in the transcript already leads to the panel and counts what was asked there, a consulted one too.
+    if (
+      everything.some(
+        x =>
+          !isSide(x) &&
+          (answeredBy(x)?.assistant === handed.assistant ||
+            x.meta?.consulted?.some(c => !c.failed && c.assistant === handed.assistant)),
+      )
+    )
+      return;
     const before = everything.slice(0, at).filter(x => !isSide(x)).length;
     joined.set(before, [...(joined.get(before) ?? []), handed]);
   });
@@ -1320,14 +2240,25 @@ export function Transcript({
   // So is a draft of the same action about the same record (D137).
   const recordReplaced = (i: number, draft: RecordDraft) =>
     messages.slice(i + 1).some(m => !!m.meta?.recordDraft && sameDraft(m.meta.recordDraft, draft));
-  const chipRow = (chips: { ref: string; label: string }[] | undefined) =>
-    tokens(chips).length > 0 && (
+  // What the question pointed at, and the files the person handed in with it (D176 item 5), one quiet token each.
+  const chipRow = (chips: { ref: string; label: string }[] | undefined, files: MaterialRef[] = []) =>
+    tokens(chips).length + files.length > 0 && (
       <HStack gap={1} wrap="wrap">
         {tokens(chips).map(c => (
           <Token key={c.ref} size="sm" label={c.label} icon={glyph(c.ref)} />
         ))}
+        {files.map(f => (
+          // The icon at Astryx's own small size: a bare one grows to the row's width and leaves the name no room.
+          <Token
+            key={f.ref}
+            size="sm"
+            label={f.name}
+            icon={<Icon icon={DocumentTextIcon} color="secondary" size="sm" />}
+          />
+        ))}
       </HStack>
     );
+  const filesOf = (m: ThreadMessage) => (m.meta?.material?.items ?? []).filter(i => i.kind === 'file');
   // The first question of the conversation says whom it is about; every later one is under it.
   const firstAsked = messages.findIndex(m => m.role === 'user');
   const isFirst = (key: string) => key === `turn-${firstAsked === -1 ? n : firstAsked}`;
@@ -1338,11 +2269,12 @@ export function Transcript({
     at: string,
     chips: { ref: string; label: string }[] | undefined,
     sent?: string,
+    files?: MaterialRef[],
   ) => {
     const footer = [isFirst(key) ? firstLine : undefined, sent].filter(Boolean).join(DOT);
     return (
       <ChatMessage key={key} sender="user" name={<VisuallyHidden>Du</VisuallyHidden>}>
-        {chipRow(chips)}
+        {chipRow(chips, files)}
         <ChatMessageBubble
           variant="filled"
           metadata={
@@ -1359,14 +2291,13 @@ export function Transcript({
   };
   /** Clew's name over its own turn; the other system's failure to answer is said in Clew's words, never under its name. */
   const clewName = (m?: ThreadMessage) =>
-    m?.meta?.handover?.failed ? (
-      <HStack gap={1} vAlign="center">
-        <Icon icon="warning" size="sm" color="warning" />
-        <Text type="supporting">{`Clew · ${m.meta.handover.name} svarade inte`}</Text>
-      </HStack>
-    ) : (
-      CLEW
-    );
+    m?.meta?.handover?.failed ? <NotAnswered name={m.meta.handover.name} /> : CLEW;
+  // The way on with another system's assistant under its answer, on the conversation's page only (D128 item 3).
+  const way: AsideWay | undefined = asideHref && {
+    href: asideHref,
+    open: asideOpen,
+    asked: assistant => sideCount(everything, assistant),
+  };
   /** Another system's assistant over its own answer: its mark, its name and its system's; in its panel, its name unseen. */
   const otherName = (who: { assistant: string; name: string; source: string }) =>
     aside ? (
@@ -1380,43 +2311,22 @@ export function Transcript({
       const handed = m.meta?.handed;
       // In the panel a question says only that Clew sent it on from the conversation; one asked there says nothing.
       const sent = aside ? (handed?.side ? undefined : FROM_CONVERSATION) : handed ? sentWords(handed) : undefined;
-      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent);
+      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent, filesOf(m));
     }
     const other = answeredBy(m);
     if (other)
       return (
-        <ChatMessage
+        <OtherAnswer
           key={`turn-${i}`}
-          sender="assistant"
-          avatar={otherMark(other.name)}
-          name={otherName(other)}
-          metadata={
-            <ChatMessageMetadata timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />} />
-          }
-        >
-          <AssistantAnswer handover={aside ? { ...other, link: undefined } : other}>
-            <UntrustedMarkdown headingLevelStart={headingStart}>{keepLines(m.body)}</UntrustedMarkdown>
-          </AssistantAnswer>
-          {asideHref && (
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <Button
-                size="sm"
-                variant="secondary"
-                label={`Fortsätt med ${other.name}`}
-                isDisabled={asideOpen === other.assistant}
-                href={asideHref(other.assistant)}
-              />
-              {sideCount(everything, other.assistant) > 0 && (
-                <Text type="supporting">
-                  {sideCount(everything, other.assistant) === 1
-                    ? '1 fråga i sidofältet'
-                    : `${sideCount(everything, other.assistant)} frågor i sidofältet`}
-                </Text>
-              )}
-            </HStack>
-          )}
-        </ChatMessage>
+          answer={{ ...other, body: m.body }}
+          at={m.createdAt}
+          aside={aside}
+          headingStart={headingStart}
+          way={way}
+        />
       );
+    // Clew's assistant consulted and added nothing of its own, and read nothing: the consulted answers above are the turn.
+    if (!drawsOwn(m)) return null;
     return (
       <ChatMessage key={`turn-${i}`} sender="assistant" name={clewName(m)}>
         <AssistantTurn
@@ -1447,9 +2357,23 @@ export function Transcript({
             // system's assistant, or back to Clew, the transcript says so once, above the question (D125 item 5).
             const routed = !aside && m.role === 'user' && m.meta?.handed?.routed ? m.meta.handed : null;
             const line = aside || routed ? undefined : (switchLine(messages, i) ?? handedBackLine(m));
+            // What Clew's assistant consulted other systems' assistants for in this turn stands above its own words
+            // (D177 item 9); in an assistant's own panel that answer is the panel's message (`sideMessages`).
+            const consulted = !aside && m.role === 'assistant' ? (m.meta?.consulted ?? []) : [];
             return [
               ...joinedLines(i),
               ...(line ? [<TurnLine key={`switch-${i}`} line={line} />] : []),
+              ...(consulted.length
+                ? [
+                    <ConsultedAnswers
+                      key={`consulted-${i}`}
+                      consulted={consulted}
+                      at={m.createdAt}
+                      headingStart={headingStart}
+                      way={way}
+                    />,
+                  ]
+                : []),
               written(m, i),
               ...(routed ? [<SuggestedLine key={`suggested-${i}`} name={routed.name} source={routed.source} />] : []),
             ];
@@ -1468,9 +2392,22 @@ export function Transcript({
                   pending.at,
                   pending.chips,
                   !aside && pending.handed ? sentWords({ ...pending.handed, routed: pending.suggested }) : undefined,
+                  pending.handedIn,
                 ),
                 ...(pending.handed && pending.suggested
                   ? [<SuggestedLine key={`suggested-${n}`} name={pending.handed.name} source={pending.handed.source} />]
+                  : []),
+                // Where the written turn's consulted answers will stand (`consulted-<i>` of the answer's index), so each
+                // grows and settles in its place and the log speaks it once (D36, D177 item 9).
+                ...(!aside && pending.consulted?.length
+                  ? [
+                      <ConsultedAnswers
+                        key={`consulted-${n + 1}`}
+                        consulted={pending.consulted}
+                        onWay
+                        headingStart={headingStart}
+                      />,
+                    ]
                   : []),
                 pending.offer ? (
                   <ChatMessage key={`turn-${n + 1}`} sender="assistant" name={CLEW}>

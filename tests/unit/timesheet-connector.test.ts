@@ -5,7 +5,9 @@ import { checkConnector } from '../../packages/connectors/src/check';
 import { manifestProblems, parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
 import { createConnector, manifest as timesheetManifest } from '../../connectors/timesheet/connector.mjs';
 import { memoryState } from '../../connectors/timesheet/state.mjs';
+import { subjectKeys } from '../../packages/contracts/src/index';
 import { assertionFor, testJwks } from '../connector-authority';
+import { fixtureConnectors } from '../fixture-connectors';
 
 /** The time-reporting fixture connector over the protocol: the day's roster, the follower's one step, the deduplicated mark and its undo. */
 const secret = 'test-secret-test-secret';
@@ -31,7 +33,10 @@ const karin: Actor = {
   unitLabel: 'Hemtjänst Norr',
   role: 'manager',
 };
-type Today = { date: string; rows: Array<{ person: string; absent: boolean }> };
+type Today = {
+  date: string;
+  rows: Array<{ ref?: string; person?: string; name: string; start: string; end: string; absent: boolean }>;
+};
 type Result = { rows: Array<{ ref: string; outcome: string; detail: string }> };
 
 function stack(options: Parameters<typeof createConnector>[0] = {}) {
@@ -73,10 +78,10 @@ describe('the time-reporting fixture connector', () => {
     const before = await registry.run<Today>(hillevi, 'timesheet.today', {});
     expect(before.date).toBe('2026-11-04');
     expect(before.rows.map(r => [r.person, r.absent])).toEqual([
-      ['hr:emp:1005', false],
-      ['hr:emp:1006', false],
-      ['hr:emp:1007', false],
-      ['hr:emp:1012', false],
+      ['hassan', false],
+      ['lena', false],
+      ['omar', false],
+      ['aisha', false],
     ]);
     await expect(registry.run(hassan, 'timesheet.today', {})).rejects.toThrow(/behörighet/);
     const steps = await registry.run<{ steps: Array<{ operation: string; payload: unknown; detail?: string }> }>(
@@ -111,6 +116,50 @@ describe('the time-reporting fixture connector', () => {
     );
     expect((await registry.run<Today>(hillevi, 'timesheet.today', {})).rows[0]!.absent).toBe(false);
   });
+  test('a shift names the employee by the user name the HR system names them by, never by the name shown (D97 item 6)', async () => {
+    const both = fixtureConnectors({ only: ['hr', 'timesheet'], clock: () => T0 });
+    const registry = new Registry();
+    for (const connector of both.connectors) registry.register(connector);
+    const view = (name: string) => registry.find(name)!.capability.view!;
+    const keyed = { entity: 'person', key: 'person' };
+    for (const name of ['timesheet.today', 'hr.whoIsOn', 'hr.absentToday'])
+      expect((view(name) as { subject?: unknown }).subject, name).toEqual(keyed);
+    expect(view('timesheet.today')).toMatchObject({ title: 'name', ref: 'ref', modelReads: 'summary' });
+    // The day's four shifts, the same people at the same hours under the same keys in both systems.
+    const shift = ({ person, name, start, end }: Today['rows'][number]) => ({ person, name, start, end });
+    const time = await registry.run<Today>(hillevi, 'timesheet.today', {});
+    const hr = await registry.run<Today>(hillevi, 'hr.whoIsOn', {});
+    expect(time.date).toBe(hr.date);
+    expect(time.rows.map(shift)).toEqual(hr.rows.map(shift));
+    expect(subjectKeys(view('timesheet.today'), time)).toEqual(['hassan', 'lena', 'omar', 'aisha']);
+    // Everyone the HR system has at the school: put on the day's roster by employment number, each is named by the key
+    // and the name the HR system holds under that number, so nobody in one system is somebody else in the other.
+    const staff = (
+      await registry.run<{ rows: Array<{ ref: string; person: string; name: string }> }>(
+        hillevi,
+        'hr.absenceOverview',
+        {},
+      )
+    ).rows;
+    expect(staff).toHaveLength(19);
+    const state = both.states.timesheet!;
+    const day = { unitId: 'unit-skola', date: '2026-11-04', start: '07:00', end: '16:00', ward: 'Björken' };
+    state.set('records', { seededOn: day.date, shifts: staff.map(e => ({ employee: e.ref, ...day })) });
+    const everyone = (await registry.run<Today>(hillevi, 'timesheet.today', {})).rows;
+    expect(everyone.map(r => [r.ref, r.person, r.name])).toEqual(
+      staff.map(e => [`timesheet:shift:${e.ref.split(':').pop()}:${day.date}`, e.person, e.name]),
+    );
+    // Someone of another unit, or whom the system does not know, on the ward's roster: a shift without anything that
+    // tells whose it is.
+    state.set('records', {
+      seededOn: day.date,
+      shifts: ['hr:emp:2001', 'hr:emp:9999'].map(employee => ({ employee, ...day })),
+    });
+    const colleague = { name: 'En kollega', start: '07:00', end: '16:00', ward: 'Björken', absent: false };
+    const strangers = await registry.run<Today>(hillevi, 'timesheet.today', {});
+    expect(strangers.rows).toEqual([colleague, colleague] as never);
+    expect(subjectKeys(view('timesheet.today'), strangers)).toEqual([]);
+  });
   test("a mark and its undo answer for the manager's own unit, and another unit's shift is never told (CS-M2)", async () => {
     const { registry } = stack();
     const payload = { person: 'hr:emp:1005', date: '2026-11-04' };
@@ -143,10 +192,10 @@ describe('the time-reporting fixture connector', () => {
     ]);
     const roster = (await registry.run<Today>(hillevi, 'timesheet.today', {})).rows;
     expect(roster.map(r => [r.person, r.absent])).toEqual([
-      ['hr:emp:1005', true],
-      ['hr:emp:1006', false],
-      ['hr:emp:1007', false],
-      ['hr:emp:1012', false],
+      ['hassan', true],
+      ['lena', false],
+      ['omar', false],
+      ['aisha', false],
     ]);
     await registry.run(hillevi, 'timesheet.unmarkAbsence', { refs: [ref] }, { operationId: 'h2' });
     expect((await registry.run<Today>(hillevi, 'timesheet.today', {})).rows[0]!.absent).toBe(false);
@@ -185,10 +234,10 @@ describe('the time-reporting fixture connector', () => {
     // The roster is the school's too. The figure is one unit's, her own, where she is employed and nothing is
     // scheduled: the unit Clew says Läget of.
     expect((await registry.run<Today>(both, 'timesheet.today', {})).rows.map(r => r.person)).toEqual([
-      'hr:emp:1005',
-      'hr:emp:1006',
-      'hr:emp:1007',
-      'hr:emp:1012',
+      'hassan',
+      'lena',
+      'omar',
+      'aisha',
     ]);
     expect((await registry.areas(both)).find(a => a.id === 'staffing')?.figure).toEqual({
       label: 'Inga pass i dag.',

@@ -26,7 +26,7 @@ export function watchCardSink(place: (connector: string) => { source: string; ar
         connector: card.connector,
         area,
         summary: card.summary,
-        trigger: { reason: card.reason, source, at: card.at },
+        trigger: { reason: card.reason, source, at: card.at, sourceRaisedAt: card.at },
         createdAt: new Date(card.at),
         updatedAt: new Date(card.at),
       })

@@ -10,12 +10,17 @@ import { MODEL_ADMIN_CAPABILITY } from './assistant/usecases/models';
  */
 export const SHARED_CONTENT = [
   // What everyone's pages draw: the talk rounds, what a person's own model menu shows, the competence catalogue (its
-  // types, a requirement of a position or a unit, and the share targets), the follow-up dialogue's areas and
-  // questions, and the year plan's entries. A requirement of one person reaches that person alone.
+  // types, a requirement of a position or a unit, and the share targets) and the follow-up dialogue's areas and
+  // questions. A requirement of one person reaches that person alone.
   { id: 'talk-round' },
   { id: 'model-menu' },
   { id: 'competence-catalogue' },
   { id: 'dialogue-setup' },
+  // The audience entrances (D178): published, removed or given other editors. A reader outside an entrance's audience
+  // hears of it too, and reads that nothing changed for them. The browser finds this counter by its place in the
+  // revision (`ENTRANCES_PART` in `apps/web/src/entrance-keeper.ts`), so a counter everyone sees is added after it.
+  { id: 'entrances' },
+  // The year plan's entries (D168).
   { id: 'year-plan' },
   // What only the administration pages draw, for those who may open them: every change to a model or its provider
   // (Administration › Modeller, under the connectors' grant), a connector's check and offers, the competence sources,

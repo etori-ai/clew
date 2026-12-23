@@ -534,6 +534,7 @@ const personas: DirectoryPerson[] = [
       'admin.competence',
       'admin.boarding',
       'admin.yearplan',
+      'admin.entrances',
     ],
     login: true,
   },
@@ -818,6 +819,7 @@ export const developmentScope = {
     'capability:admin.competence',
     'capability:admin.boarding',
     'capability:admin.yearplan',
+    'capability:admin.entrances',
   ],
 };
 /**

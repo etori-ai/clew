@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ConversationResponse, PanelViewSpec, RecordDraft } from '@clew/contracts';
+import type { ConversationResponse, PanelViewSpec, RecordDraft, ToolStart, ToolStartRef } from '@clew/contracts';
 import {
   Badge,
   Button,
   Card,
   ChatMessageBubble,
+  Collapsible,
   HStack,
   Link,
   MetadataList,
@@ -13,6 +15,8 @@ import {
   StatusDot,
   Text,
   VStack,
+  useAnimatedLayout,
+  type AnimatedLayout,
 } from '@clew/ui';
 import { filledIn } from '../../action-path';
 import { DOT } from '../../dot';
@@ -22,6 +26,9 @@ import { keys } from '../../query-keys';
 import { draftedAction, draftMessage, recordDraftPhase, sameRecord, sentState } from '../../record-actions';
 import { addressInput, viewPageHref } from '../../view-address';
 import { itemPageHref } from '../../work-items';
+import { withFrom } from '../../entrance-address';
+import { toolPagePath } from '../../tool-run';
+import { filledShown, handOver, handedState, isFilledIn } from '../../tool-prefill';
 import { useConversation } from './conversation-context';
 
 /**
@@ -30,7 +37,8 @@ import { useConversation } from './conversation-context';
  * own kind that needs the person, its edge in the assistant's blue (`Drafted`); on the conversation's own page the card
  * a work item's draft has always had there (`DraftCard`). Its words are Clew's, never the model's: the action's own
  * title, what the action asks as the dialog labels it and each value as the dialog says it. Its one button opens the
- * action's own dialog with the values filled in, and nothing is sent before that dialog's last button.
+ * action's own dialog with the values filled in, and nothing is sent before that dialog's last button. A tool's start
+ * the assistant prepared is a card of the same family (`PreparedTool`, D176 item 3), whose name leads to the tool's page.
  */
 
 /** One filled-in value, as "Det här händer" lists it (`filledIn`). */
@@ -61,8 +69,17 @@ function StateLine({ state }: { state: DraftState }) {
  * became of it stands in the button's place, with the way to the work item it became where it has one of its own; a
  * draft a newer one replaced drops its values, which count in the newer.
  */
+/**
+ * Somebody a draft's work item names, by the name Clew's directory holds: a title such as "Godkänn en
+ * ledighetsansökan" is the same for every person's request, so the draft says whose it is, as the item's "Berör" does.
+ */
+export interface Concerned {
+  name: string;
+  href: string | null;
+}
 export function Drafted({
   title,
+  concerns,
   filled,
   state,
   detail,
@@ -70,6 +87,8 @@ export function Drafted({
   onReview,
 }: {
   title: string;
+  /** Whom the work item the draft is on names (the product owner, 2026-12-13): the draft says who it is about. */
+  concerns?: readonly Concerned[];
   filled: readonly Filled[];
   state?: DraftState | null;
   /** Under the state: what the source answered, or that the decision is on its way. */
@@ -84,6 +103,9 @@ export function Drafted({
         <VStack gap={0.5}>
           <Text type="eyebrow">Ifyllt åt dig</Text>
           <Text weight="bold">{title}</Text>
+          {!!concerns?.length && (
+            <Text type="supporting" color="secondary">{`Berör: ${concerns.map(c => c.name).join(', ')}`}</Text>
+          )}
           {filled.map(f => (
             <Text key={f.property} type="supporting" color="secondary" maxLines={4}>
               {`${f.label}: ${f.text}`}
@@ -110,6 +132,111 @@ export function Drafted({
   );
 }
 
+/** The card's way to the tool's page with the form filled in, beside the tool's name (`PreparedTool`). */
+export const REVIEW_AND_RUN = 'Granska och kör';
+/** What the card says of the required fields the assistant left empty. */
+export const remainingLine = (labels: readonly string[]) => `Kvar att fylla i: ${labels.join(', ')}`;
+/** What the card says of the tool's file slots, which the person fills on the tool's page. */
+export const fileSlotsLine = (labels: readonly string[]) => `Du lägger själv till: ${labels.join(', ')}`;
+/** The disclosure's words: how many fields there are in all while the rest are hidden, else that it hides them again. */
+export const disclosureLabel = (open: boolean, all: number) => (open ? 'Visa färre' : `Visa alla ${all}`);
+
+/** The filled-in fields as label and value, in the form's order; a value cut short already ends with "…". */
+function FilledList({ filled }: { filled: readonly ToolStart['filled'][number][] }) {
+  return (
+    <MetadataList columns="single" label={{ position: 'top' }}>
+      {filled.map(f => (
+        <MetadataListItem key={f.key} label={f.label}>
+          <Text>{f.value}</Text>
+        </MetadataListItem>
+      ))}
+    </MetadataList>
+  );
+}
+
+/**
+ * A tool's start the assistant prepared (D176 item 3), on the conversation's page, in the pane beside a page and under
+ * Hem's answer alike: one card of the drafts' family, its edge in the assistant's blue, with "Ifyllt åt dig", the tool's
+ * name as the link to its page (the name leads to the thing, D126 rule 1), its system, and "Granska och kör" beside them,
+ * which leads to the same page and says what happens there. Under them what the assistant filled in, each field by its
+ * label and its value in the form's order (Astryx's `MetadataList`); past `FILLED_SHOWN` fields the rest stand behind
+ * "Visa alla N" (Astryx's `Collapsible`, opened and closed by the person only, gliding what comes after it), then one
+ * line for the required fields left empty and one for the file slots, which the person fills. The words are Clew's: the
+ * tool's name and its system as the catalogue gives them, each label as the form has it and each value as the server
+ * worded it, never the model's.
+ *
+ * The start is kept with the answer, so the card is the same live and read again after a reload or from the
+ * conversations' list. A press of the name or the button hands the values to the tool's page in memory
+ * (`tool-prefill.ts`), and the page opens with its form filled in. The address holds only `from`, the page the question
+ * was asked on or the conversation, which is the tool page's way back; the router's state holds only a token. A press
+ * that opens the page elsewhere (a new tab) hands nothing over. A message from before the values were kept holds the
+ * tool alone: the card has the name and the system, and the name opens the tool with an empty form. Nothing runs from
+ * here: the person presses Kör on the tool's page (D179 item 6).
+ */
+export function PreparedTool({
+  start,
+  animatedLayout,
+}: {
+  start: ToolStart | ToolStartRef;
+  /** The transcript's handle, so what comes after the card glides as its disclosure opens; else the card's own. */
+  animatedLayout?: AnimatedLayout | undefined;
+}) {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const area = useRef<HTMLDivElement>(null);
+  const own = useAnimatedLayout({ containerRef: area });
+  const [open, setOpen] = useState(false);
+  const kept = isFilledIn(start) ? start : null;
+  const path = toolPagePath(start.connector, start.tool);
+  const href = withFrom(path, pathname + search) ?? path;
+  const press = (event: MouseEvent<HTMLElement>) => {
+    if (!kept || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const token = handOver({ connector: start.connector, tool: start.tool, values: kept.values });
+    navigate(href, { state: handedState(token) });
+  };
+  const { first, rest } = filledShown(kept?.filled ?? []);
+  return (
+    <Card variant="row-info" padding={3}>
+      <VStack ref={area} as="section" aria-label={`Ifyllt åt dig: ${start.name}`} gap={3} paddingInlineStart={2}>
+        <HStack gap={2} justify="between" vAlign="center" wrap="wrap">
+          <VStack gap={0.5}>
+            <Text type="eyebrow">Ifyllt åt dig</Text>
+            <Link href={href} weight="bold" isStandalone onClick={press}>
+              {start.name}
+            </Link>
+            <Text type="supporting" color="secondary">
+              {start.source}
+            </Text>
+          </VStack>
+          {kept && <Button size="sm" variant="primary" label={REVIEW_AND_RUN} href={href} onClick={press} />}
+        </HStack>
+        {first.length > 0 && <FilledList filled={first} />}
+        {rest.length > 0 && (
+          <Collapsible
+            isOpen={open}
+            onOpenChange={setOpen}
+            chevronPosition="start"
+            animatedLayout={animatedLayout ?? own}
+            trigger={<Text weight="semibold">{disclosureLabel(open, first.length + rest.length)}</Text>}
+          >
+            {/* The list's own step between its fields, above the first of the rest. */}
+            <VStack paddingBlockStart={3}>
+              <FilledList filled={rest} />
+            </VStack>
+          </Collapsible>
+        )}
+        {(kept?.remaining || kept?.files) && (
+          <VStack gap={1}>
+            {kept.remaining && <Text type="supporting">{remainingLine(kept.remaining)}</Text>}
+            {kept.files && <Text type="supporting">{fileSlotsLine(kept.files)}</Text>}
+          </VStack>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
 /**
  * On the conversation's own page (D112 item 8, boards Assistant and Calendar): the thing the draft is about by name and
  * as the way to it, the action's name with an "Utkast" badge, the filled-in values as a short list, and two buttons.
@@ -120,6 +247,7 @@ export function Drafted({
 export function DraftCard({
   about,
   title,
+  concerns,
   filled,
   state,
   detail,
@@ -131,6 +259,8 @@ export function DraftCard({
 }: {
   about: { source: string; name: string; href: string };
   title: string;
+  /** Whom the work item the draft is on names, each the link to their page where the reader may open it. */
+  concerns?: readonly Concerned[];
   filled: readonly Filled[];
   state?: DraftState | null;
   detail?: string | null;
@@ -156,8 +286,23 @@ export function DraftCard({
             <Text weight="semibold">{title}</Text>
             {state ? <StateLine state={state} /> : <Badge variant="neutral" label="Utkast" />}
           </HStack>
-          {filled.length > 0 && (
+          {(filled.length > 0 || !!concerns?.length) && (
             <MetadataList columns="single">
+              {!!concerns?.length && (
+                <MetadataListItem label="Berör">
+                  <VStack gap={1} hAlign="start">
+                    {concerns.map(c =>
+                      c.href ? (
+                        <Link key={c.name} href={c.href}>
+                          {c.name}
+                        </Link>
+                      ) : (
+                        <Text key={c.name}>{c.name}</Text>
+                      ),
+                    )}
+                  </VStack>
+                </MetadataListItem>
+              )}
               {filled.map(f => (
                 <MetadataListItem key={f.property} label={f.label}>
                   <Text>{f.text}</Text>

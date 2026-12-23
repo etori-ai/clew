@@ -2,6 +2,7 @@ import { CLEW_SOURCE, type Actor, type Registry } from '@clew/connectors';
 import {
   TALK_PLANNING_TOPIC,
   isAnswerCard,
+  isStandingItem,
   type AboutSubject,
   type AuthenticatedContext,
   type Thread,
@@ -9,7 +10,14 @@ import {
 } from '@clew/contracts';
 import type { ConversationCursor, ThreadStore } from './model';
 
-type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
+/**
+ * Whether a work item is the one a standing task of the assistant's left (D176 item 9), as the contracts define it for
+ * the server and the browser alike. Its summary repeats the assistant's answer, so it is sent only while that answer is
+ * (D150, `withholding`).
+ */
+export { isStandingItem };
+
+export type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
 type AccessRegistry = AuthorityRegistry & Pick<Registry, 'stands'>;
 /** Conservative snapshot policy: historical source content requires its original authority today. */
 export function visibleThread(
@@ -109,7 +117,8 @@ export async function withholding<T extends Thread>(
       return withheld(message);
     });
     if (!changed) return thread;
-    const card = isAnswerCard(thread);
+    // The work item a standing task of the assistant's left repeats its answer as a card made from an answer does.
+    const card = isAnswerCard(thread) || isStandingItem(thread);
     // A work item a source pushed keeps its own summary and rows: they are the source's, not an answer's.
     if (thread.kind !== 'question' && !card) return { ...thread, messages };
     // A conversation's summary is the text of one of its answers, and a card made from an answer keeps that answer's.

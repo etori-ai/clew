@@ -47,7 +47,8 @@ export function readScimGroupKey(key: string | null | undefined): ScimGroupKey |
  * seed may name nothing else; a new name is a contract change. `admin.connectors` administers connected systems (D23),
  * `admin.users` the users page and the group-to-capability mapping (D85), `admin.appearance` the installation's theme
  * and logo (D98), `admin.competence` the catalogue of competence types (D108 item 8), `admin.boarding` the layers that
- * introduction and leaving plans are assembled from (D124), `admin.yearplan` the entries of the year plan (D168).
+ * introduction and leaving plans are assembled from (D124), `admin.yearplan` the entries of the year plan (D168),
+ * `admin.entrances` makes and removes an audience entrance and sets who keeps it (D178 item 6).
  */
 export const CAPABILITIES = [
   'admin.connectors',
@@ -56,6 +57,7 @@ export const CAPABILITIES = [
   'admin.competence',
   'admin.boarding',
   'admin.yearplan',
+  'admin.entrances',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export const isCapability = (value: string): value is Capability => (CAPABILITIES as readonly string[]).includes(value);

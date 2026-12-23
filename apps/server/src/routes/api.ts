@@ -49,6 +49,8 @@ import {
   asks,
   assistant,
   calendar,
+  conversationMaterial,
+  own,
   events,
   models,
   reminders,
@@ -58,7 +60,9 @@ import {
   attention,
 } from '../composition';
 import { Type } from 'typebox';
-import { executions } from '../composition/executions';
+import { executions, executionRequestId } from '../composition/executions';
+import { mandates } from '../composition/mandates';
+import { mandateRoutes } from './mandates';
 import { organisation, withFollowedUnits } from '../composition/people';
 import { jobs } from '../composition/jobs-across-systems';
 import { JOB_APPROVAL_MAX, JobApprovalInput, type JobApproval } from '../modules/jobs/contracts';
@@ -67,12 +71,16 @@ import { changesFor } from '../composition/changes';
 import { personKeys } from '../composition/person-keys';
 import { capabilityRoutes } from './capabilities';
 import { objectsRoutes } from './objects';
+import { conversationMaterialRoutes } from './conversation-material';
+import { conversationRefreshRoutes } from './conversation-refresh';
+import { assistantOwnRoutes } from './assistant-own';
 import { calendarRoutes } from './calendar';
 import { executionRoutes } from './executions';
 import { authenticate, AuthError } from '../auth';
 import { readDocument, reviewDocuments } from '../composition/documents';
 import { logger } from '../logging';
 import { textOfAtMost } from '../bounded-body';
+import { attachment } from './download-name';
 
 const {
   act,
@@ -325,7 +333,7 @@ api.get('/documents/content', async c => {
   const result = await readDocument(c.get('session').context, request, c.req.raw.signal);
   const headers = {
     'Content-Type': result.mediaType,
-    'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(result.filename ?? 'dokument'),
+    'Content-Disposition': attachment(result.filename),
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -505,6 +513,27 @@ api.post('/conversations/:id/opened', async c => {
  */
 api.get('/conversation/turns/:turn', async c =>
   c.json(await writtenTurn(c.get('session').context, c.req.param('turn'))),
+);
+/**
+ * A conversation's working material (D176 item 5): what may be handed the assistant, a file handed in, what a space or
+ * a conversation holds now, and an item removed (`conversation-material.ts`).
+ */
+api.route('/', conversationMaterialRoutes({ material: conversationMaterial }));
+/** A fresh, read-only answer to an earlier one (D181, `conversation-refresh.ts`). */
+api.route('/', conversationRefreshRoutes({ refresh: assistant.refresh }));
+/** The assistant's reminders and notes for the person (D176 item 9): read, and taken away (`assistant-own.ts`). */
+api.route('/', assistantOwnRoutes({ own }));
+api.route(
+  '/',
+  mandateRoutes({
+    mandates,
+    requestId: async (persona, input) => executionRequestId(await threads.mandateRequest(persona, input)),
+    // A one-off grant names its work item only while the person may read it now: the check the item's page makes.
+    item: async (persona, id) => {
+      const thread = await threadFor(persona, id);
+      return thread ? { id: thread.id, title: thread.title } : undefined;
+    },
+  }),
 );
 /** What `@` can point at (`POST /api/objects`), with what is typed in the body, never in the address (`objects.ts`). */
 api.route('/objects', objectsRoutes({ list: listObjects }));

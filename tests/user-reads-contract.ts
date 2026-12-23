@@ -97,9 +97,27 @@ export function userReadsContract(
       // The colleague is on both units with the role held on each, though their grant names the first (A4).
       expect(await registry.run(actor, 'people.directory', {})).toEqual({
         rows: [
-          { id: actor.id, name: actor.name, role: actor.role },
-          { id: colleague.id, name: colleague.name, role: actor === actors[0] ? 'manager' : 'employee' },
+          {
+            id: actor.id,
+            name: actor.name,
+            role: actor.role,
+            roleLabel: actor.role === 'manager' ? 'Chef' : 'Medarbetare',
+          },
+          {
+            id: colleague.id,
+            name: colleague.name,
+            role: actor === actors[0] ? 'manager' : 'employee',
+            roleLabel: actor === actors[0] ? 'Chef' : 'Medarbetare',
+          },
         ],
+      });
+      // The read declares how it is drawn (D38), so an answer that rests on it can open it again under itself.
+      expect(registry.find('people.directory')?.capability.view).toMatchObject({
+        kind: 'table',
+        title: 'name',
+        // A model that calls it is told how many are shown, never who (D38).
+        modelReads: 'summary',
+        fields: [{ key: 'name' }, { key: 'roleLabel' }],
       });
       const other = actors.find(a => a.id !== actor.id)!;
       await expect(registry.run(actor, 'people.me', { personId: other.id })).rejects.toThrow('Ogiltig förfrågan');

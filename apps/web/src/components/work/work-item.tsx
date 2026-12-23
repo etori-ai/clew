@@ -25,6 +25,7 @@ import {
   StackItem,
   StatusMark,
   Text,
+  UntrustedMarkdown,
   VStack,
   XMarkIcon,
   useMediaQuery,
@@ -41,7 +42,16 @@ import { documentHref, reviewHref } from '../../review-address';
 import { entityHref } from '../../person-address';
 import { useSubjectNames } from '../../subject-names';
 import { outcomeStatus, receiptRowsInOrder, type ItemStatus } from '../../status-of';
-import { dueOf, fromClewItself, itemPageHref, noticeOf, reasonMark, rowsSaySomething } from '../../work-items';
+import {
+  dueOf,
+  fromClewItself,
+  itemPageHref,
+  noticeOf,
+  reasonMark,
+  rowsSaySomething,
+  standingAnswerOf,
+} from '../../work-items';
+import { markdownHeadingStart } from '../../tool-run';
 import { readPageHref } from '../../view-address';
 import { whenWord } from '../../when-word';
 import { useConversation } from '../conversation/conversation-context';
@@ -72,10 +82,11 @@ export { whenWord } from '../../when-word';
  * or the notice, which never scroll out of view (the critique of 2026-11-13 found an opened item showing its middle),
  * then the sections. The same narrow item stands beside a conversation and in an answer.
  *
- * The read is named sections in one order (D126 item 13), each under a rule with its count beside its name:
- * "Uppgifter" (the facts, in the pane and on a narrow page), what the item consists of (a notice's text, "Meddelandet";
- * the rows, "Rader", which for an item reviewed one row at a time are also its documents, so they are listed once), "Varför
- * ser jag detta?" (the source's reason and the item's own summary), and "Händelser", folded. The state is said once, in
+ * The read is named sections in one order (D126 item 13), each under a rule with its count beside its name: "Svar"
+ * (the answer, on the item a standing task of the assistant's left, D176 item 9), "Uppgifter" (the facts, in the pane
+ * and on a narrow page), what the item consists of (a notice's text, "Meddelandet"; the rows, "Rader", which for an
+ * item reviewed one row at a time are also its documents, so they are listed once), "Varför ser jag detta?" (the
+ * source's reason and the item's own summary), and "Händelser", folded. The state is said once, in
  * the notice: no fact repeats it. Nothing unfolds inside the item but Händelser (rule 3): each of its reads is a link to
  * the read's own page. Every fact comes from the item itself or from its audit rows (`/api/threads/<id>/events`);
  * nothing is guessed, and a field with nothing behind it is not drawn.
@@ -156,10 +167,16 @@ export type ItemState = ReturnType<typeof useWorkItem>;
  * it says more than the reason (the invoices' match): no sentence of the item's stands without a heading.
  */
 function Why({ thread, item }: { thread: Thread; item: ItemState }) {
-  // The summary of an item with nothing to decide is its notice under the title, and is not said again here.
+  // The summary of an item with nothing to decide is its notice under the title, and that of an item a standing task
+  // left is its answer under "Svar" (`standingAnswerOf`): neither is said again here.
   const noticed = item.actions.status.noDecision && !!item.actions.status.notice;
   const summary =
-    !item.actions.reviewed && !item.notice && !noticed && thread.summary && thread.summary !== thread.trigger.reason
+    !item.actions.reviewed &&
+    !item.notice &&
+    !noticed &&
+    !standingAnswerOf(thread) &&
+    thread.summary &&
+    thread.summary !== thread.trigger.reason
       ? thread.summary
       : null;
   return (
@@ -592,6 +609,21 @@ function Read({
     <Link href={reviewHref(thread.id, { from: item.from })}>Visa granskning</Link>
   ) : undefined;
   const sections: { key: string; draw: (divided: boolean) => ReactNode }[] = [];
+  // The item a standing task of the assistant's left is its answer (D176 item 9): it leads, drawn as the conversation
+  // draws an answer of the assistant's, its first level of heading right under the section's whatever level the model
+  // began at, as a tool's text is (`markdownHeadingStart`), so the outline never skips one. Withheld, there is none.
+  const answer = standingAnswerOf(thread);
+  if (answer)
+    sections.push({
+      key: 'answer',
+      draw: d => (
+        <ItemSection divided={d} of={of} id={id('answer')} title="Svar" level={level}>
+          <UntrustedMarkdown headingLevelStart={markdownHeadingStart(answer, level as 2 | 3 | 4 | 5)}>
+            {answer}
+          </UntrustedMarkdown>
+        </ItemSection>
+      ),
+    });
   if (facts)
     sections.push({
       key: 'facts',

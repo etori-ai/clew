@@ -1,20 +1,31 @@
 import {
+  ASSISTANT_ACTOR,
   dayRhythm,
   sameSubject,
+  STANDING_TOPIC,
   stockholmClock,
   stockholmDate,
   stockholmInstant,
+  type AssistantActivity,
+  type AssistantActivityKind,
   type ItemEvent,
+  type MessageMeta,
   type RecordDraft,
   type RhythmPoint,
   type Subject,
   type Thread,
   type ThreadAction,
+  type Recurrence,
   type ThreadItem,
 } from '@clew/contracts';
+import { Temporal } from 'temporal-polyfill';
+import { timeZone } from '@clew/calendar/dates';
 import type {
+  AssistantTaskRow,
   AuditEntry,
+  AuditRow,
   ConversationCursor,
+  JobInput,
   RecordDraftSent,
   SubjectErasure,
   TimerIntent,
@@ -284,6 +295,257 @@ export const reminderStart = (timer: Pick<TimerIntent, 'id' | 'generation' | 'du
   id: reminderWorkflowId(timer),
   input: { id: timer.id, generation: timer.generation, dueAt: timer.dueAt },
 });
+
+/** The scheduled job of a generation of the assistant's task (D176 item 9): one per generation, written with it (D86). */
+export const assistantTaskJob = (task: { id: string; generation: number; dueAt: string }): JobInput => ({
+  id: `assistant-task:${task.id}:${task.generation}`,
+  kind: ASSISTANT_TASK_JOB,
+  runAt: task.dueAt,
+  payload: { taskId: task.id, generation: task.generation },
+});
+export const ASSISTANT_TASK_JOB = 'assistant-task';
+/**
+ * The job that carries out a standing task that has been set off (D176 item 9), scheduled at once when the person is
+ * next here (`present`), which asks often: the same pending run is scheduled once in each `TASK_RUN_EVERY_MS`, so its
+ * id names the run (`pendingSince`) and the span of time it was asked in.
+ */
+export const ASSISTANT_TASK_RUN_JOB = 'assistant-task-run';
+export const TASK_RUN_EVERY_MS = 5 * 60_000;
+export const taskRunJob = (task: { id: string; pendingSince: string }, now: string): JobInput => ({
+  id: `assistant-task-run:${task.id}:${Date.parse(task.pendingSince)}:${Math.floor(Date.parse(now) / TASK_RUN_EVERY_MS)}`,
+  kind: ASSISTANT_TASK_RUN_JOB,
+  runAt: now,
+  payload: { taskId: task.id },
+});
+/**
+ * How long after a standing task was last carried out a new work item of its connection may set it off again (D176
+ * item 9): items that come in a burst are answered together, not one run each.
+ */
+export const TASK_SIGNAL_GAP_MS = 60 * 60_000;
+/** How long a standing task's run waits for the assistant's answer before it counts as failed. */
+export const TASK_ANSWER_MS = 3 * 60_000;
+/**
+ * The question key a run of a standing task asks the assistant with (`ConversationInput.turn`, WD-L3): the same for one
+ * pending run, so a run tried twice asks once, and of the characters a turn key may hold.
+ */
+export const taskTurnKey = (task: { id: string; pendingSince: string }) =>
+  `task-${task.id}-${Date.parse(task.pendingSince)}`;
+/** The audit subject of a task of the assistant's and of a note of its (D176 item 9). */
+export const taskSubject = (id: string) => 'assistant-task:' + id;
+export const noteSubject = (id: string) => 'assistant-note:' + id;
+/** The topic of a reminder's work items: one open item a reminder, however often it comes back (DE-L9). */
+export const reminderTopic = (taskId: string) => 'assistant:reminder:' + taskId;
+/**
+ * The topic of a standing task's work items: one open item a task, however often it is carried out. Its prefix is the
+ * contracts' `STANDING_TOPIC`, by which `isStandingItem` knows the item on both sides.
+ */
+export const standingTopic = (taskId: string) => STANDING_TOPIC + taskId;
+/** Whether a task's scheduled job fires now: the task is active, still has the job's generation, and is due. */
+export const taskFires = (
+  task: Pick<AssistantTaskRow, 'state' | 'generation' | 'dueAt'> | undefined,
+  generation: number,
+  now: string,
+): task is AssistantTaskRow & { dueAt: string } =>
+  !!task &&
+  task.state === 'active' &&
+  task.generation === generation &&
+  task.dueAt !== null &&
+  Date.parse(task.dueAt) <= Date.parse(now);
+/** A standing task that has been set off and waits to be carried out. */
+export const pendingTask = (task: AssistantTaskRow | undefined): task is AssistantTaskRow & { pendingSince: string } =>
+  !!task && task.kind === 'task' && task.state === 'active' && task.pendingSince !== null;
+/**
+ * The order of a person's standing tasks as they read them: the ones set off and not yet carried out first, the
+ * longest waiting first; then the soonest time, a task a connection sets off after every one with a time; then the
+ * oldest.
+ */
+export function standingOrder(a: AssistantTaskRow, b: AssistantTaskRow): number {
+  const by = (x: string | null, y: string | null) =>
+    x === y ? 0 : x === null ? 1 : y === null ? -1 : Date.parse(x) - Date.parse(y);
+  return (
+    (a.pendingSince === null ? 1 : 0) - (b.pendingSince === null ? 1 : 0) ||
+    by(a.pendingSince, b.pendingSince) ||
+    by(a.dueAt, b.dueAt) ||
+    by(a.createdAt, b.createdAt) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+/**
+ * An answer may repeat anything in the prompt, including a table name or a note the model never explicitly
+ * quoted. Require those same inputs on the next turn. This also covers a follow-up that paraphrases an answer:
+ * its own prompt must include every source of the earlier text. A failed lookup supplies no ids.
+ */
+export function historySources(material: string[] = [], notes: string[] = []) {
+  const basis = {
+    ...(material.length ? { material } : {}),
+    ...(notes.length ? { notes } : {}),
+  };
+  const available = (meta: MessageMeta | undefined): boolean =>
+    !meta?.basis?.local &&
+    (meta?.basis?.material ?? []).every(ref => material.includes(ref)) &&
+    (meta?.basis?.notes ?? []).every(id => notes.includes(id)) &&
+    // Receipts and steps can predate the basis fields or record something created during the turn.
+    (meta?.materialSteps ?? []).every(step => step.items.every(ref => material.includes(ref))) &&
+    (meta?.acts ?? []).every(act => {
+      if (act.kind === 'note') return notes.includes(act.id);
+      return act.kind !== 'removed' || act.of !== 'note';
+    });
+  return { basis, available };
+}
+const noLocalSources = historySources();
+
+/**
+ * What a copy of an answer keeps of it (D150, D122 item 4): whom it is about, and the reads, the systems and the items
+ * it was read from, so the copy is closed to a model and to a reader when the answer would be. A work item made from an
+ * answer (`cardFromAnswer`) and a standing task's work item keep their message's `meta` this way.
+ */
+export function answerCopy(meta: MessageMeta | undefined): Pick<MessageMeta, 'access' | 'basis'> {
+  const read = [
+    ...(meta?.reads ?? []).map(r => r.capability),
+    ...(meta?.toolCalls ?? []).map(c => c.capability),
+    ...(meta?.view ? [meta.view.capability] : []),
+    ...(meta?.basis?.capabilities ?? []),
+  ];
+  const basis = {
+    // A card travels outside the original conversation. Keep the restriction, never the notes or receipts themselves.
+    ...(!noLocalSources.available(meta) ? { local: true as const } : {}),
+    ...(meta?.basis?.items?.length ? { items: meta.basis.items } : {}),
+    ...(meta?.basis?.connectors?.length ? { connectors: meta.basis.connectors } : {}),
+    ...(read.length ? { capabilities: [...new Set(read)].slice(-100) } : {}),
+  };
+  return { access: meta?.access, ...(Object.keys(basis).length ? { basis } : {}) };
+}
+
+/** The actor of what a reminder does when it comes, as the person's reminder on a card writes it. */
+export const REMINDER_ACTOR = 'assistant:reminder';
+/** The actor of what a standing task does when it is set off and carried out (D176 item 9). */
+export const TASK_ACTOR = 'assistant:task';
+/**
+ * Every actor that writes what the assistant did for a person without their press (D176 items 8 and 9): a turn, a
+ * reminder that came, a standing task. `audit_assistant_owner` is a partial index over these three and no other.
+ */
+export const ASSISTANT_ACTORS = [ASSISTANT_ACTOR, REMINDER_ACTOR, TASK_ACTOR] as const;
+/**
+ * The audit actions a row of the assistant's activity is read from, and the kind each becomes. A row that only repeats
+ * another (a reminder's `thread.pushed`, a task's `assistant.task.due`) is none of them, and what the person did
+ * themselves is written with their own principal as the actor, so it is not read at all.
+ */
+export const ACTIVITY_KINDS: Readonly<Record<string, AssistantActivityKind>> = {
+  'assistant.reminder.set': 'reminder-set',
+  'assistant.reminder.removed': 'reminder-removed',
+  'assistant.reminder.fired': 'reminder-came',
+  'assistant.reminder.blocked': 'reminder-blocked',
+  'assistant.note.added': 'note-added',
+  'assistant.note.removed': 'note-removed',
+  'assistant.task.set': 'task-set',
+  'assistant.task.removed': 'task-removed',
+  'assistant.task.ran': 'task-ran',
+  'assistant.task.waiting': 'task-waiting',
+  'assistant.task.failed': 'task-failed',
+  'assistant.task.blocked': 'task-blocked',
+  'execution.approved': 'action',
+};
+/** A page's end as the browser carries it (`AssistantActivityPage.next`), only as the store writes one: an audit row's id is a number. */
+export const activityCursorOf = (text: string): ConversationCursor | undefined => {
+  const cursor = cursorOf(text);
+  return cursor && /^\d{1,18}$/.test(cursor.id) ? cursor : undefined;
+};
+const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+/**
+ * What an activity row refers to, read from its audit row: the task or note it is about (its subject), the work item it
+ * brought or was carried out on, the conversation it happened in or left its answer in, and for an action the rule's
+ * connector and capability and the execution whose item it was. Ids alone; the audit holds no text (schema: metadata
+ * only), and nothing else is read from it.
+ */
+export function activityRefs(row: AuditRow) {
+  const d = row.details ?? {};
+  const by = (d.by && typeof d.by === 'object' ? d.by : {}) as Record<string, unknown>;
+  const action = row.action === 'execution.approved';
+  return {
+    task: row.subject.startsWith('assistant-task:') ? row.subject.slice('assistant-task:'.length) : undefined,
+    note: row.subject.startsWith('assistant-note:') ? row.subject.slice('assistant-note:'.length) : undefined,
+    thread: action ? undefined : text(d.thread),
+    conversation: text(action ? by.conversation : d.conversation),
+    execution: action && row.subject.startsWith('execution:') ? row.subject.slice('execution:'.length) : undefined,
+    rule:
+      action && text(d.connector) && text(d.operation)
+        ? { connector: d.connector as string, capability: d.operation as string }
+        : undefined,
+  };
+}
+/**
+ * One row of the assistant's activity (D176 items 8 and 9) from its audit row and what was joined to it, as the person
+ * may read it now: `texts` by the task's or the note's id while that row still exists, `threads` the work items the
+ * person may read, by id, `conversations` the person's conversations that exist, `items` the work item of each
+ * execution and `rules` the rule's names by `<connector>/<capability>`. Undefined for a row that is no activity.
+ */
+export function activityItem(
+  row: AuditRow,
+  joined: {
+    texts: ReadonlyMap<string, string>;
+    threads: ReadonlyMap<string, { id: string; title: string }>;
+    conversations: ReadonlySet<string>;
+    items: ReadonlyMap<string, string>;
+    rules: ReadonlyMap<string, { system: string; action: string }>;
+  },
+): AssistantActivity | undefined {
+  const kind = ACTIVITY_KINDS[row.action];
+  if (!kind || !(ASSISTANT_ACTORS as readonly string[]).includes(row.actor)) return undefined;
+  const refs = activityRefs(row);
+  const own = refs.task ?? refs.note;
+  const textOf = own === undefined ? undefined : joined.texts.get((refs.task ? 'task:' : 'note:') + own);
+  const threadId = refs.execution ? joined.items.get(refs.execution) : refs.thread;
+  const thread = threadId ? joined.threads.get(threadId) : undefined;
+  const rule = refs.rule ? joined.rules.get(`${refs.rule.connector}/${refs.rule.capability}`) : undefined;
+  return {
+    id: row.id,
+    at: row.at,
+    kind,
+    ...(textOf ? { text: textOf } : {}),
+    ...(thread ? { thread } : {}),
+    ...(kind === 'action' && rule ? { rule } : {}),
+    ...(refs.conversation && joined.conversations.has(refs.conversation) ? { conversation: refs.conversation } : {}),
+  };
+}
+/** A recurrence as the person reads it beside a reminder: "varje vardag". */
+export const RECURRENCE_WORDS: Readonly<Record<Recurrence, string>> = {
+  day: 'varje dag',
+  weekday: 'varje vardag',
+  week: 'varje vecka',
+  month: 'varje månad',
+};
+/**
+ * The next time a recurring reminder is due after `after` (D176 item 9): the first occurrence of the series that began at
+ * `first` that lies strictly after it. Every occurrence is at the local wall time of `first` in the installation's time
+ * zone, so it keeps its hour across a change of daylight saving time (a time the change skips is moved on by its gap, as
+ * `Temporal` does). `day` is every day, `weekday` every Monday to Friday, `week` the same day of the week, `month` the
+ * same day of the month, the month's last day when it is shorter (31 January, then 28 February, then 31 March). One
+ * fired late is not made up for: the answer is after `after` however many occurrences lie between.
+ */
+export function nextOccurrence(first: string, every: Recurrence, after: string): string {
+  const start = Temporal.Instant.from(first).toZonedDateTimeISO(timeZone);
+  const day = start.toPlainDate(),
+    time = start.toPlainTime(),
+    limit = Temporal.Instant.from(after);
+  const at = (date: Temporal.PlainDate) => date.toZonedDateTime({ timeZone, plainTime: time }).toInstant();
+  const later = (date: Temporal.PlainDate) => Temporal.Instant.compare(at(date), limit) > 0;
+  const iso = (instant: Temporal.Instant) => new Date(instant.epochMilliseconds).toISOString();
+  const from = limit.toZonedDateTimeISO(timeZone).toPlainDate();
+  if (every === 'month') {
+    // From the month `after` falls in, never before the first: `add` keeps the day of the month, or the month's last.
+    let months = Math.max(0, (from.year - day.year) * 12 + (from.month - day.month));
+    while (!later(day.add({ months }))) months++;
+    return iso(at(day.add({ months })));
+  }
+  if (every === 'week') {
+    let weeks = Math.max(0, Math.floor(day.until(from, { largestUnit: 'days' }).days / 7));
+    while (!later(day.add({ weeks }))) weeks++;
+    return iso(at(day.add({ weeks })));
+  }
+  let date = Temporal.PlainDate.compare(from, day) > 0 ? from : day;
+  while (!later(date) || (every === 'weekday' && date.dayOfWeek > 5)) date = date.add({ days: 1 });
+  return iso(at(date));
+}
 
 /**
  * The day as one track (D28): pure functions over instants, no clock in here. The review at 06:00, the bundles and the

@@ -429,16 +429,13 @@ test.describe('model administration', () => {
 // The model menu is the box's, on the conversation page (Ny fråga included); Hem's line has none (D126 item 4).
 test.describe("the person's model in the box", () => {
   test.use({ viewport: desktop });
-  test('with one model the menu is there and names it, so the box always says which model answers (D36)', async ({
+  test('with one model the box offers no choice of model: the active one stands (D138 item 9)', async ({
     page,
     api: _,
   }) => {
     await open(page, '/conversations/new');
     await expect(composer(page)).toBeVisible();
-    const trigger = page.getByRole('button', { name: 'Modell: Kapabel' });
-    await expect(trigger).toBeVisible();
-    await trigger.click();
-    await expect(page.getByRole('group', { name: 'Modell' }).getByRole('menuitemradio')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Modell: / })).toHaveCount(0);
   });
   test('with two the menu names the current one, lists each with what it is good for, and a choice is spoken and kept', async ({
     page,

@@ -3,7 +3,7 @@ import type { Thread } from '@clew/contracts';
 import { asksBeside, pageOnly, panelSearch, withAsk, withEntry, withoutAsk } from '../src/panel-address';
 import { shiftQuery } from '../src/components/shell/page-frame-context';
 import { groupThreads, onlyBeside } from '../src/stream';
-import { listedAbout } from '../src/conversation-about';
+import { listedAbout, listedAboutLine } from '../src/conversation-about';
 
 describe('the assistant’s pane is in the address (D141 rule 2)', () => {
   test('opening it keeps the page’s own address and takes the place of an entry', () => {
@@ -93,5 +93,27 @@ describe('a conversation asked beside a page is among Ny fråga’s latest once 
       }),
     ).toBe('mötet Morgonmöte');
     expect(listedAbout({ messages: [] })).toBeNull();
+  });
+  test('a conversation a standing task left says Uppdrag, before what it was asked beside or went with, and on a phone without "om"', () => {
+    const chipped = {
+      id: 'f1',
+      role: 'user' as const,
+      body: 'Sammanfatta veckans fakturor',
+      createdAt: NOW,
+      meta: { chips: [{ ref: 'thread:fakturor', kind: 'thread' as const, label: 'Attestera 3 fakturor' }] },
+    };
+    const trigger = (standing?: true) => ({
+      reason: 'Du bad Fråga AI göra det här',
+      source: 'Assistenten',
+      at: NOW,
+      ...(standing ? { standing } : {}),
+    });
+    expect(listedAbout({ messages: [], trigger: trigger(true) })).toBe('Uppdrag');
+    expect(listedAbout({ askedBeside: beside(null), messages: [chipped], trigger: trigger(true) })).toBe('Uppdrag');
+    expect(listedAboutLine({ messages: [], trigger: trigger(true) })).toBe('Uppdrag');
+    // A question the person asked keeps what it was about, and on a phone says so with "om".
+    expect(listedAbout({ messages: [chipped], trigger: trigger() })).toBe('Attestera 3 fakturor');
+    expect(listedAboutLine({ messages: [chipped], trigger: trigger() })).toBe('om Attestera 3 fakturor');
+    expect(listedAboutLine({ messages: [], trigger: trigger() })).toBeNull();
   });
 });

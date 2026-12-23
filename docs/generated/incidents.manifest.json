@@ -191,6 +191,24 @@
           "rows"
         ],
         "additionalProperties": false
+      },
+      "asks": [
+        {
+          "kind": "text",
+          "property": "title",
+          "label": "Rubrik",
+          "required": true
+        },
+        {
+          "kind": "long-text",
+          "property": "text",
+          "label": "Vad hände",
+          "required": true
+        }
+      ],
+      "undo": {
+        "capability": "incidents.withdraw",
+        "minutes": 10
       }
     },
     {

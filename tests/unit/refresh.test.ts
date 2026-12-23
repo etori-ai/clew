@@ -88,6 +88,8 @@ test("a scanned card's trigger names the system in words, the id stays on the th
   await w.uc.tick();
   const thread = w.store.threads.dump()[0]!.thread;
   expect(thread).toMatchObject({ connector: 'source', trigger: { reason: 'Aktuell', source: 'Ärendesystemet' } });
+  const before = new Date(w.clock().getTime() - 1).toISOString();
+  expect(await w.store.threads.newestPushed(actor.id, 'source', before)).toBe(thread.trigger.at);
   expect(w.store.threads.audit.find(a => a.action === 'thread.pushed')).toMatchObject({
     subject: `thread:${thread.id}`,
     details: { connector: 'source' },
@@ -96,6 +98,7 @@ test("a scanned card's trigger names the system in words, the id stays on the th
   w.set([draft('2')]);
   await w.uc.tick();
   expect(w.store.threads.dump()[0]!.thread.trigger.source).toBe('Ärendesystemet');
+  expect(await w.store.threads.newestPushed(actor.id, 'source', thread.trigger.at)).toBe(w.clock().toISOString());
 });
 test('an observation is ordered by its instant, whatever offset the source writes it with (DE-L7)', async () => {
   const w = world();

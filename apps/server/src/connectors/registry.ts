@@ -36,6 +36,7 @@ import { dialogueConnector } from '../modules/dialogue/capabilities';
 import { dialogue } from '../composition/dialogue';
 import { boardingConnector } from '../modules/boarding/capabilities';
 import { boarding } from '../composition/boarding';
+import { ownConnector } from '../threads/own-connector';
 import { yearPlanCapabilities } from '../modules/yearplan/capabilities';
 import { yearPlan } from '../composition/year-plan';
 import { logger } from '../logging';
@@ -74,11 +75,13 @@ export const answerCards: AnswerCards = {};
 // people as Personal lists them (`people.reports`, D141 rule 4) is the entities module's read, joined here under the
 // same id, since the rule of who is on that list is that module's.
 const people = userCapabilities(userReads);
+// The assistant's own work items (D176 item 9), a reminder come due, are Clew's too: no row, nothing to switch off.
 const internal = [
   {
     ...people,
     capabilities: [...people.capabilities, ...reportCapabilities(reportUsecases({ directory: staff })).capabilities],
   },
+  ownConnector(),
 ];
 /** The combined errand list (D35 item 4, D89) lists its case systems from the registry the same way. */
 const errands = errandUsecases({ sources: (actor, options) => registry.errandSources(actor, options) });

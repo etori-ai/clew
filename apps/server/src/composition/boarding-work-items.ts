@@ -125,7 +125,12 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
         actions: [actionFor(planId)],
         waitingOn: null,
         deadline: dueOn,
-        trigger: { reason: title === null ? 'Lades till i planen' : STARTED[event], source: SOURCE, at },
+        trigger: {
+          reason: title === null ? 'Lades till i planen' : STARTED[event],
+          source: SOURCE,
+          at,
+          sourceRaisedAt: at,
+        },
         createdAt: at,
         updatedAt: at,
       });
@@ -225,7 +230,7 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
         snoozedUntil: null,
         remindedAt: at,
         updatedAt: at,
-        trigger: { reason: day ? `Skulle vara klar ${day}` : 'Förfallodagen har passerat', source: SOURCE, at },
+        trigger: { ...card.trigger, reason: day ? `Skulle vara klar ${day}` : 'Förfallodagen har passerat', at },
       });
       await thread.addMessage(threadId, {
         role: 'assistant',

@@ -85,8 +85,8 @@ export const answersWithRowsOf = (view: PanelViewSpec | undefined, output: unkno
       !isWeekView(output) &&
       (isSearchResult(output) || (isRecord(output) && Array.isArray(output.rows)));
 const rowTitle = ['name', 'title', 'label', 'supplier'];
-/** A media query that never matches: a table beside the page is always its list. */
-const NEVER = 'not all';
+/** A media query that never matches: a table beside the page is always its list (a tool's result panel too). */
+export const NEVER = 'not all';
 
 /**
  * Found text as objects (D12, D26): every hit is numbered as the answer cites it, opens where it lives and, where the

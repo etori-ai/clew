@@ -23,7 +23,7 @@ import { SICK_UNIT, TALK_UNITS, Units } from './unit-data';
  * door (D138 items 1, 3 and 5): it opens the assistant's pane, a card at the end of the shell's column, in the address
  * (`ask=1`), with the focus in its box, and is not drawn while the pane stands. The pane says what it is about and what
  * the assistant can do here (item 7), sends every question with the list's chip, as what stands open and with the
- * page's subject, and finds the conversation again after a reload. Back, Esc and ✕ close it. "Öppna som samtal" leads
+ * page's subject, and finds the conversation again after a reload. Back, Esc and ✕ close it. "Öppna i Min AI" leads
  * to the conversation's page, which marks it opened. Below 1180 px the pane is a drawer, and on a phone the corner
  * leads to a conversation (item 11).
  */
@@ -48,7 +48,7 @@ const pane = (page: Page) => page.getByRole('complementary', { name: 'Fråga AI'
 const INTRO = 'Innan du frågar';
 const READS_PAGE = 'Jag kan läsa det som sidan visar.';
 const CLOSING =
-  'Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna som samtal ger frågan hela sidan, och samtalet finns sedan under Samtal.';
+  'Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna i Min AI ger frågan hela sidan, och samtalet finns sedan i Min AI.';
 /** The box's heading: drawn at Astryx's fourth size and one level under the pane's "Fråga AI" (`aria-level`). */
 const introIn = (scope: Locator) =>
   scope.getByRole('heading', { name: INTRO, exact: true }).and(scope.locator('[aria-level="3"]'));
@@ -87,10 +87,10 @@ test.describe('the assistant’s pane beside a register', () => {
     // The corner is not drawn while the pane stands (item 5).
     await expect(door(page)).toHaveCount(0);
     await expect(box(page)).toBeFocused();
-    // Its heading and what it is about; "Öppna som samtal" and ✕ at the end of its line (item 6).
+    // Its heading and what it is about; "Öppna i Min AI" and ✕ at the end of its line (item 6).
     await expect(pane(page).getByRole('heading', { level: 2, name: 'Fråga AI', exact: true })).toBeVisible();
     await expect(pane(page).getByText('Om Telefonbok', { exact: true })).toBeVisible();
-    await expect(pane(page).getByRole('link', { name: 'Öppna som samtal' })).toHaveCount(1);
+    await expect(pane(page).getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(1);
     await expect(pane(page).getByRole('button', { name: 'Stäng' })).toBeVisible();
     // Before anything is asked, one box (item 7 as amended 2026-11-21): its heading under the pane's, that the
     // assistant reads what the page shows, and one closing line about where the answer stays and what opening it as a
@@ -202,7 +202,7 @@ test.describe('the assistant’s pane beside a register', () => {
     await expect(toggle).toBeFocused();
   });
 
-  test('Öppna som samtal leads to the conversation’s page, which marks it opened and stands under Samtal in the row of pages; Back finds the pane again', async ({
+  test('Öppna i Min AI leads to the conversation’s page, which marks it opened and stands under Min AI in the row of pages; Back finds the pane again', async ({
     page,
     api,
   }) => {
@@ -211,12 +211,12 @@ test.describe('the assistant’s pane beside a register', () => {
     await ask(page, 'Vad väntar de på från mig?');
     await expect(pane(page).getByText('Tio personer är på plats i dag.')).toBeVisible();
     expect(api.opened).toEqual([]);
-    await pane(page).getByRole('link', { name: 'Öppna som samtal' }).click();
+    await pane(page).getByRole('link', { name: 'Öppna i Min AI' }).click();
     await expect(page).toHaveURL(new RegExp(`/conversations/${ASKED}$`));
     await expect(page.getByRole('main').getByText('Vad väntar de på från mig?', { exact: true }).first()).toBeVisible();
     await expect.poll(() => api.opened).toEqual([ASKED]);
-    // A conversation is found under Samtal (D138 item 10): the shell lists no latest conversations.
-    await expect(pagesNav(page).getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute(
+    // A conversation is found under Min AI (D138 item 10): the shell lists no latest conversations.
+    await expect(pagesNav(page).getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -538,7 +538,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await expect(listed(page, CANNOT).getByRole('listitem')).toHaveText(['Personalsystemet']);
     // The list says it: no sentence under the heading repeats it.
     await expect(pane(page).getByText(/^Assistenten kan inte läsa/)).toHaveCount(0);
-    await expect(pane(page).getByRole('link', { name: 'Öppna som samtal' })).toHaveAttribute(
+    await expect(pane(page).getByRole('link', { name: 'Öppna i Min AI' })).toHaveAttribute(
       'href',
       `/conversations/new?lens=${encodeURIComponent(PRESENCE_LENS)}`,
     );
@@ -716,7 +716,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await expect(reading.getByText(CLOSING)).toHaveCount(0);
     await expect(reading.getByText(READS_PAGE)).toHaveCount(0);
     await expect(reading.getByRole('list', { name: READS, exact: true })).toHaveCount(0);
-    await expect(reading.getByRole('link', { name: 'Öppna som samtal' })).toHaveCount(0);
+    await expect(reading.getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(0);
     await expect(reading.getByRole('separator', { name: 'Ändra samtalets höjd' })).toHaveCount(0);
     await expectNoAxeViolations(page);
     await field.fill('Vad händer om jag godkänner?');
@@ -735,7 +735,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await page.reload();
     await expect(reading.getByText('Vad händer om jag godkänner?', { exact: true })).toBeVisible();
     await expect(reading.getByRole('textbox', { name: 'Fråga om ärendet' })).not.toBeFocused();
-    await expect(reading.getByRole('link', { name: 'Öppna som samtal' })).toHaveAttribute(
+    await expect(reading.getByRole('link', { name: 'Öppna i Min AI' })).toHaveAttribute(
       'href',
       new RegExp(`^/conversations/[^?]+\\?card=${id}$`),
     );
@@ -1048,7 +1048,7 @@ test.describe('the assistant’s pane beside a thing’s page (D141 stage 3, D13
     expect(api.asked.at(-1)!.thing).toEqual({ kind: 'person', id: 'johan' });
   });
 
-  test('Öppna som samtal from a person’s page leads to the conversation with the person beside it, and a question there carries the person', async ({
+  test('Öppna i Min AI from a person’s page leads to the conversation with the person beside it, and a question there carries the person', async ({
     page,
     api,
   }) => {
@@ -1056,7 +1056,7 @@ test.describe('the assistant’s pane beside a thing’s page (D141 stage 3, D13
     await open(page, '/people/johan?from=%2Fstaff');
     await door(page).click();
     await ask3(page, 'Fråga om Johan Byström', 'Hur går det för honom?');
-    await pane(page).getByRole('link', { name: 'Öppna som samtal' }).click();
+    await pane(page).getByRole('link', { name: 'Öppna i Min AI' }).click();
     await expect(page).toHaveURL(/\/conversations\/om-person-johan\?person=johan$/);
     await expect(page.getByRole('complementary', { name: 'Johan Byström' })).toBeVisible();
     await expect(page.getByRole('main').getByText('Hur går det för honom?', { exact: true }).first()).toBeVisible();

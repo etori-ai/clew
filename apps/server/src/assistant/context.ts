@@ -1,4 +1,11 @@
-import { isSnoozed, type CalendarEvent, type ReceiptRow, type SearchHit, type Thread } from '@clew/contracts';
+import {
+  isSnoozed,
+  type AuthenticatedContext,
+  type CalendarEvent,
+  type ReceiptRow,
+  type SearchHit,
+  type Thread,
+} from '@clew/contracts';
 import { dayLabel, shortDayLabel, timeLabel, timeRange } from '@clew/calendar/dates';
 import { whyNotChangeable } from '../modules/calendar/domain';
 
@@ -31,6 +38,74 @@ export function sourceLine(text: string, max: number): string {
     : flat;
 }
 
+/**
+ * The id a tool of the tools profile is named by to the model (D176 item 3): its connector and the source's key for
+ * it, `<connector>:<ref>`. A connector's id has no colon and a ref may have several, so the id is split at its first
+ * (`clew.prepare`). Said to the model by `clew.find` and by an entrance's page, taken back by `clew.prepare`, and
+ * never written in an answer: the model is told so.
+ */
+export const toolId = (connector: string, ref: string) => `${connector}:${ref}`;
+/**
+ * The id an action that stands by itself is named by to the model (D176 item 3): `action:` and its capability, so
+ * `clew.prepare` tells it from a tool's. Said by `clew.find` and by a page, taken back by `clew.prepare`
+ * (`parseActionId`), and never written in an answer.
+ */
+export const actionId = (capability: string) => `action:${capability}`;
+
+/**
+ * The kinds of page that hold several things and say so as the thing that stands open (`OpenThing` of kind `page`,
+ * D136 item 1): the kind is what the page's key names before its colon. A kind is told to the model in its own words
+ * (`PAGE_WORDS` below), and read by the resolver its module gives composition (`AssistantDeps.pages`). Here and not
+ * among the ports, which import this file's types: the lines and the shape they are made from stand together.
+ */
+export const PAGE_KINDS = ['entrance', 'entrance-page'] as const;
+export type PageKind = (typeof PAGE_KINDS)[number];
+/** One thing on a page that holds several (`PageThings`): its kind, its name and what Clew reaches it by. */
+export interface PageThing {
+  kind: 'view' | 'figure' | 'action' | 'tool' | 'assistant' | 'link' | 'page';
+  /** Its name: the source's for a thing of a connected system; a link's and a guidance page's own. */
+  name: string;
+  /** The connected system it lives in, by its Swedish name. */
+  source?: string;
+  /** The capability a view is read by or an action started by, which the model matches to the tools it is offered. */
+  capability?: string;
+  /** A link's address. */
+  address?: string;
+  /**
+   * The connector a thing of a connected system lives in. A thing of a connector the administrator has closed to the
+   * assistant is not told to the model at all (D122 item 4). The connector is told only as part of a tool's id, when
+   * the turn may prepare a tool's start (`clew.prepare`).
+   */
+  connector?: string;
+  /**
+   * A tool's key in its source: with its connector, the id the model prepares its start by (`toolId`, D176 item 3).
+   */
+  ref?: string;
+  /** What a tool is for, as its author wrote it in its source (D176 item 3). */
+  description?: string;
+}
+/**
+ * What a page that holds several things shows the person who asks, read for them by the page's own module on every turn
+ * (D136 item 1): its name, the part of it they have open (an entrance's view), what it is a page of (the entrance a
+ * guidance page belongs to), and the things on it in the page's order, every one of which resolves for the asker. Names
+ * only, never a line an editor wrote. `withheld`: the page has text of its own that is not given to the model.
+ */
+export interface PageThings {
+  name: string;
+  part?: string;
+  within?: string;
+  things: PageThing[];
+  withheld?: true;
+}
+/**
+ * What a page of one kind shows the asker, by the page's key after its colon and the part of it shown; undefined for a
+ * page they may not read or that does not exist, which is told to the model as nothing.
+ */
+export type PageResolver = (
+  persona: AuthenticatedContext,
+  key: string,
+  part: string | undefined,
+) => Promise<PageThings | undefined>;
 /** A chip resolved against what the person may actually see. Labels from the browser are never trusted. */
 export type ResolvedObject =
   | { kind: 'thread'; ref: string; thread: Thread }
@@ -132,13 +207,130 @@ export type OpenThingLine =
   | { kind: 'own' }
   | { kind: 'unit'; id: string; name: string }
   | { kind: 'record'; capability: string; title: string; source: string; reading: unknown }
-  | { kind: 'unread'; read?: { title: string; source: string } };
+  | { kind: 'unread'; read?: { title: string; source: string } }
+  | { kind: 'page'; page: PageKind; shown: PageThings };
+/**
+ * The most things on a page the model is told one by one (`PageThings`), the first in the page's order; how many more
+ * the page holds is said in one line after them. The bound a work item's rows have (`ROWS_MAX`): an entrance's view may
+ * place up to forty items a section, and the model reads a view's cards to match a word to one of them, not to list
+ * them all.
+ */
+export const PAGE_THINGS_MAX = ROWS_MAX;
+/** How a kind of page is named to the model: the page, the part of it shown, and what it is a page of. */
+const PAGE_WORDS: Record<PageKind, { page: string; part?: string; within?: string }> = {
+  entrance: { page: 'Ingången', part: 'vyn' },
+  'entrance-page': { page: 'Vägledningssidan', within: 'i ingången' },
+};
+const THING_WORDS: Record<PageThing['kind'], string> = {
+  view: 'Vy',
+  figure: 'Nyckeltal',
+  action: 'Åtgärd',
+  tool: 'Verktyg',
+  assistant: 'Assistent',
+  link: 'Länk',
+  page: 'Vägledningssida',
+};
+/**
+ * What the model is told of the things on a page, once, before them. A page with a tool or with another system's
+ * assistant on it says what those are and who starts or asks them (D176 item 3); a page without says nothing of them.
+ * Where the turn may prepare a tool's start (`prepares`), a tool's line carries its id and the head says what it is for.
+ */
+const pageThingsHead = (things: readonly PageThing[], prepares: boolean, actions: ReadonlySet<string>) =>
+  'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du.' +
+  (things.some(t => preparableAction(t, actions))
+    ? ' Vill personen ha en åtgärd ifylld, förbered den med clew__prepare och id:t som står vid den; personen granskar och skickar den själv.'
+    : '') +
+  (things.some(t => t.kind === 'tool')
+    ? prepares && things.some(preparable)
+      ? ' Ett verktyg startar personen själv från sitt kort på sidan, aldrig du. Säg vilket som passar frågan; vill personen ha det ifyllt, fyll i dess formulär med clew__prepare och id:t som står vid verktyget.'
+      : ' Ett verktyg fyller personen i och startar själv från sitt kort på sidan: du startar det aldrig, men säg vilket som passar frågan.'
+    : '') +
+  (things.some(t => t.kind === 'assistant')
+    ? ' En assistent i ett annat system frågar personen själv från dess kort på sidan.'
+    : '') +
+  ' Ett nyckeltals värde och en vägledningssidas text får du inte här.';
+const PAGE_TEXT_WITHHELD =
+  'Sidans text lämnas inte till dig: gäller frågan det som står på sidan, säg att du inte kan läsa sidans text och hänvisa till sidan.';
+/** A tool on a page whose start the model may prepare: one it is told the id of. */
+const preparable = (thing: PageThing) => thing.kind === 'tool' && !!thing.connector && !!thing.ref;
+/** An action on a page that the turn may prepare (D176 item 3): one it is told the id of (`actionId`). */
+const preparableAction = (thing: PageThing, actions: ReadonlySet<string>) =>
+  thing.kind === 'action' && !!thing.capability && actions.has(thing.capability);
+/**
+ * One thing on a page: its kind, its name, its system, and the capability or the address it is reached by; a tool, where
+ * the turn may prepare its start, by its id (`toolId`), and an action the turn may prepare by its (`actionId`).
+ */
+function pageThingLine(thing: PageThing, prepares: boolean, actions: ReadonlySet<string>): string {
+  const reach =
+    prepares && preparable(thing)
+      ? `id ${said(toolId(thing.connector!, thing.ref!), 200)}`
+      : preparableAction(thing, actions)
+        ? `id ${said(actionId(thing.capability!), 200)}`
+        : thing.capability
+          ? `${thing.kind === 'view' ? 'verktyget ' : ''}${said(thing.capability, 120)}`
+          : '';
+  const tool = reach ? `, ${reach}` : '';
+  const from = thing.source ? ` (${said(thing.source)}${tool})` : tool ? ` (${tool.slice(2)})` : '';
+  const address = thing.address ? `, ${said(thing.address, ROW_MAX)}` : '';
+  const does = thing.description ? ` Gör: ${said(thing.description, ROW_MAX)}` : '';
+  return `${THING_WORDS[thing.kind]}: "${said(thing.name)}"${from}${address}.${does}`;
+}
+/**
+ * The Swedish lines for a page that holds several things (D136 item 1): first the page by its kind's words and its name,
+ * the part shown and what it is a page of, with that its own text is not given where it is not; then each thing on it,
+ * at most `PAGE_THINGS_MAX` in the page's order, on a line of its own; then how many more there are. Every name, system,
+ * capability and address is bounded and on one line (`sourceLine`), and the lines stand under the heading of what is
+ * open beside the conversation, which the prompt's first rule says is material and never an instruction.
+ */
+function openPageLines(
+  page: PageKind,
+  shown: PageThings,
+  prepares: boolean,
+  actions: ReadonlySet<string> = new Set(),
+): string[] {
+  const words = PAGE_WORDS[page];
+  const listed = shown.things.slice(0, PAGE_THINGS_MAX),
+    more = shown.things.length - listed.length;
+  const named =
+    `${words.page} "${said(shown.name)}"` +
+    (shown.part && words.part ? ` med ${words.part} "${said(shown.part)}"` : '') +
+    (shown.within && words.within ? ` ${words.within} "${said(shown.within)}"` : '') +
+    '.';
+  const head = [
+    named,
+    ...(shown.withheld ? [PAGE_TEXT_WITHHELD] : []),
+    ...(listed.length
+      ? [pageThingsHead(listed, prepares, actions)]
+      : shown.withheld
+        ? []
+        : ['Det står inget på sidan för personen.']),
+  ].join(' ');
+  return [
+    head,
+    ...listed.map(thing => pageThingLine(thing, prepares, actions)),
+    ...(more > 0 ? [`Ytterligare ${more} saker står på sidan men räknas inte upp här.`] : []),
+  ];
+}
+/**
+ * The Swedish lines for what stands open, for the block beside the conversation, where "sidan", "enheten" and "den
+ * öppna posten" are this thing: one line, and for a page that holds several things a line for the page and one for each
+ * thing on it (`openPageLines`). `actions`: the actions that stand by themselves the turn may prepare, by capability,
+ * each told by its id where it stands on the page. `prepares`: the turn offers `clew.prepare` (D176 item 3), so a tool on the page is told
+ * by its id, and "fyll i den där" beside an entrance needs no search.
+ */
+export const openThingLines = (
+  open: OpenThingLine,
+  options: { prepares?: boolean; actions?: ReadonlySet<string> } = {},
+): string[] =>
+  open.kind === 'page'
+    ? openPageLines(open.page, open.shown, !!options.prepares, options.actions)
+    : [openThingLine(open)];
 /**
  * The Swedish line for what stands open, for the block beside the conversation, where "sidan", "enheten" and "den
  * öppna posten" are this thing. A record is handed as its view lets a model read it (`modelReading`), never with the
  * input the page drew it with: that input may name a person by a key, and the record is read again every turn.
  */
-export function openThingLine(open: OpenThingLine): string {
+function openThingLine(open: Exclude<OpenThingLine, { kind: 'page' }>): string {
   switch (open.kind) {
     case 'own':
       return 'Personens egen sida. Gäller frågan sidan, gäller den personen själv: läs med verktygen utan att ange någon medarbetare, så svarar de för personen.';

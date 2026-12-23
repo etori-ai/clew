@@ -2,6 +2,16 @@
 
 **Status:** provisional (2026-11-10; built and tested on the memory and Postgres adapters; accepted when the Approval loop of D101 has run signed in on the development stack with real exchanged tokens) · **Date:** 2026-11-10 · **Area:** identity, integrations
 
+**Note, 2026-12-11.** [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 9 builds standing tasks on this record as it stands: a task set off by a time or by
+a signal from a connection reads as the person only when the person is next present (item 4), and says so. The
+product owner kept the door open to reading while the person is away. That is not decided and needs a record that
+succeeds this one; until then nothing here is loosened.
+
+**Note, 2026-12-12.** Step 6 of D176 is built on item 4 as it stands. A standing task keeps no session: when it is
+to run, the person's most recently active session is read, and it stands behind the task's reads only while the
+person was active in it within `PRESENCE_MS`. Otherwise nothing is called, the task waits, and the audit row says
+`absent`.
+
 **Decision.** A connector that declares `delegation` acts as the person, with a token Clew obtains by RFC 8693
 exchange from the person's signed-in session. Until now only a read made during a request could get that
 token: a scan answered `authorization-required` and an approved write stopped at `needs-session`. Now the

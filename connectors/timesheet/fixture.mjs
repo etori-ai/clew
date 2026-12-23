@@ -4,9 +4,33 @@
 
 export const UNIT = 'unit-skola';
 export const WARD = 'Björken';
-// The unit's staff as the time system registers them: the same people the HR system has at the school, of whom the
-// ward's four are on the roster. A write answers for these alone.
-export const staffOf = { [UNIT]: Array.from({ length: 19 }, (_, n) => `hr:emp:${1001 + n}`) };
+// The people the time system registers, by their employment number: the user name Clew knows them by and their name. The
+// same people under the same numbers as the HR system has at the school, which `tests/unit/timesheet-connector.test.ts`
+// holds the two to; nothing is ever matched by name.
+export const people = {
+  'hr:emp:1001': { userName: 'anna', name: 'Anna Lindqvist' },
+  'hr:emp:1002': { userName: 'erik', name: 'Erik Sandström' },
+  'hr:emp:1003': { userName: 'maria', name: 'Maria Källström' },
+  'hr:emp:1004': { userName: 'johan', name: 'Johan Byström' },
+  'hr:emp:1005': { userName: 'hassan', name: 'Hassan Ali' },
+  'hr:emp:1006': { userName: 'lena', name: 'Lena Öhman' },
+  'hr:emp:1007': { userName: 'omar', name: 'Omar Haddad' },
+  'hr:emp:1008': { userName: 'sara', name: 'Sara Nyström' },
+  'hr:emp:1009': { userName: 'per', name: 'Per Lindahl' },
+  'hr:emp:1010': { userName: 'mona', name: 'Mona Berg' },
+  'hr:emp:1011': { userName: 'jonas', name: 'Jonas Kask' },
+  'hr:emp:1012': { userName: 'aisha', name: 'Aisha El Amin' },
+  'hr:emp:1013': { userName: 'karin', name: 'Karin Lindqvist' },
+  'hr:emp:1014': { userName: 'lars.bergstrom', name: 'Lars Bergström' },
+  'hr:emp:1015': { userName: 'maria.eriksson', name: 'Maria Eriksson' },
+  'hr:emp:1016': { userName: 'omar.hosseini', name: 'Omar Hosseini' },
+  'hr:emp:1017': { userName: 'petra.karlsson', name: 'Petra Karlsson' },
+  'hr:emp:1018': { userName: 'sven.lundgren', name: 'Sven Lundgren' },
+  'hr:emp:1019': { userName: 'yusuf.lindqvist', name: 'Yusuf Lindqvist' },
+};
+// The unit's staff, of whom the ward's four are on the roster. A write answers for these alone, and a shift names no
+// one else.
+export const staffOf = { [UNIT]: Object.keys(people) };
 // The substitutes the staffing pool has booked for the ward on a weekday (D52: synthetic), for the figure on Hem (D54).
 export const substitutesOf = { [UNIT]: 2 };
 

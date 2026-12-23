@@ -190,6 +190,23 @@ function executionNotice(thread: Thread, kind: StatusKind, ctx: StatusContext): 
   const execution = thread.execution!;
   const source = thread.trigger.source;
   const c = counts(thread);
+  if (execution.reason === 'assistant-mandate-missing') {
+    if (execution.state === 'unknown')
+      return withMoves(
+        {
+          title: 'Beslutet skickas inte igen',
+          description: 'Assistenten saknar mandat att skicka igen. Kontrollera utfallet i källsystemet.',
+        },
+        [CHECK, release(thread)],
+      );
+    return withMoves(
+      {
+        title: 'Inget skickades',
+        description: 'Assistenten saknar mandat. Du kan själv granska och bekräfta åtgärden.',
+      },
+      [decideAgain(thread)],
+    );
+  }
   if (execution.reason === SUBJECT_CHANGED) {
     if (execution.state === 'unknown')
       return withMoves(
@@ -411,6 +428,20 @@ function stateOf(
           description: `${thread.handledAt ? `${capital(ctx.when(thread.handledAt))}. ` : ''}${source} skapar inte ärendet igen.`,
         },
         [ctx.reopenable ? { kind: 'reopen', label: 'Återöppna', offer: true } : undefined],
+      ),
+    };
+  // An action the assistant carried out for the person, which they took back (D176 item 8): the item is finished and
+  // says so, where a decision of the person's own would be theirs to make again.
+  if (thread.state === 'handled' && thread.execution?.compensates && thread.execution.state === 'succeeded')
+    return {
+      kind: 'done',
+      detail: 'ångrat',
+      ...withMoves(
+        {
+          title: 'Åtgärden är ångrad',
+          description: `${thread.handledAt ? `${capital(ctx.when(thread.handledAt))}. ` : ''}${source} har tagit tillbaka den.`,
+        },
+        [],
       ),
     };
   if (thread.state === 'handled')

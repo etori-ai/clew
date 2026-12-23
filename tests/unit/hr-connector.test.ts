@@ -1,5 +1,6 @@
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
+import { ROW_MARK, rowMark } from '@clew/contracts';
 import { markFields, placesOf, type Actor, type ThreadDraft } from '../../packages/connectors/src/index';
 import { checkConnector } from '../../packages/connectors/src/check';
 import { manifestProblems, parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
@@ -322,9 +323,14 @@ describe('the HR fixture connector', () => {
     // The figure is a led unit's, and the system holds none for the department: never the school's.
     expect((await registry.areas(away)).find(a => a.id === 'employees')?.figure ?? null).toBeNull();
     // Who is at work is asked of the unit she leads, where nobody is scheduled: never the school's roster.
-    type OnDuty = { date: string; onDuty: string[]; absent: unknown[] };
+    type OnDuty = { date: string; onDuty: string[]; absent: unknown[]; rows: unknown[] };
     expect((await registry.run<OnDuty>(hillevi, 'hr.whoIsOn', {})).onDuty.length).toBeGreaterThan(0);
-    expect(await registry.run<OnDuty>(away, 'hr.whoIsOn', {})).toEqual({ date: '2026-11-04', onDuty: [], absent: [] });
+    expect(await registry.run<OnDuty>(away, 'hr.whoIsOn', {})).toEqual({
+      date: '2026-11-04',
+      onDuty: [],
+      absent: [],
+      rows: [],
+    });
     // A manager because people report to her, who leads no unit: answered for no unit at all.
     const reportedTo: Actor = {
       ...hillevi,
@@ -382,6 +388,141 @@ describe('the HR fixture connector', () => {
     const forEmployee = await registry.run<{ absent: Array<{ name: string }> }>(hassan, 'hr.whoIsOn', {});
     expect(forEmployee.absent.map(a => a.name)).toEqual(['En kollega', 'En kollega', 'En kollega']);
     await expect(registry.run(hassan, 'hr.absenceOverview', {})).rejects.toThrow(/behörighet/);
+  });
+  test('who is absent today is a read of its own: the manager gets the names, user names and refs, a colleague "En kollega" and the reason alone, someone without a unit no rows (D38)', async () => {
+    const { registry } = stack();
+    type Absent = { date: string; rows: Array<Record<string, unknown>> };
+    // Lena's long sick leave, Jonas's vab and Erik's sick report of this morning, each by its record in the HR system
+    // and by the user name Clew knows the employee by, so the name leads to the person.
+    expect(await registry.run<Absent>(hillevi, 'hr.absentToday', {})).toEqual({
+      date: '2026-11-04',
+      rows: [
+        {
+          ref: 'hr:absence:1006:2026-10-26',
+          person: 'lena',
+          name: 'Lena Öhman',
+          kind: 'Sjukskriven',
+          from: '2026-10-26',
+        },
+        {
+          ref: 'hr:absence:1011:2026-11-03',
+          person: 'jonas',
+          name: 'Jonas Kask',
+          kind: 'Vård av barn',
+          from: '2026-11-03',
+        },
+        { ref: 'hr:absence:1002:2026-11-04', person: 'erik', name: 'Erik Sandström', kind: 'Sjuk', from: '2026-11-04' },
+      ],
+    });
+    // A colleague learns that someone is away and why, never who: no ref, no user name, no first day.
+    const forColleague = await registry.run<Absent>(hassan, 'hr.absentToday', {});
+    expect(forColleague).toEqual({
+      date: '2026-11-04',
+      rows: [
+        { name: 'En kollega', kind: 'Sjukskriven' },
+        { name: 'En kollega', kind: 'Vård av barn' },
+        { name: 'En kollega', kind: 'Sjuk' },
+      ],
+    });
+    // Someone the HR system has on no unit, and a manager of a unit it has no staff for, get no rows, never a denial;
+    // the schedule answers them the same way.
+    const unplaced: Actor = {
+      id: 'nils',
+      name: 'Nils Holm',
+      unitId: 'enhet-17',
+      unitLabel: 'Hemtjänst Norr',
+      role: 'employee',
+    };
+    for (const actor of [unplaced, stranger]) {
+      expect(await registry.run<Absent>(actor, 'hr.absentToday', {})).toEqual({ date: '2026-11-04', rows: [] });
+      expect(await registry.run(actor, 'hr.whoIsOn', {})).toEqual({
+        date: '2026-11-04',
+        onDuty: [],
+        absent: [],
+        rows: [],
+      });
+    }
+    // The read is drawn for the person and summarised for the model: whose absence and why is health data. It has no
+    // place of its own: no standing read, no menu row.
+    const m = parseManifest(hrManifest, 'hr');
+    const declared = (name: string) => m.capabilities.find(c => c.name === name)!;
+    const absentToday = declared('hr.absentToday');
+    expect([absentToday.kind, absentToday.model, absentToday.scope, absentToday.menu]).toEqual([
+      'read',
+      true,
+      {},
+      undefined,
+    ]);
+    expect(absentToday.view).toMatchObject({
+      kind: 'table',
+      title: 'name',
+      ref: 'ref',
+      subject: { entity: 'person', key: 'person' },
+      modelReads: 'summary',
+      noun: { one: 'frånvarande', other: 'frånvarande' },
+      empty: 'Ingen är frånvarande i dag.',
+    });
+    expect(m.areas.flatMap(a => a.standing)).not.toContain('hr.absentToday');
+    // A colleague's rows carry no ref, so each is told from the others by what the view draws of it: a digest, never a
+    // value. The registry checked the answer against the view before it returned it.
+    for (const row of forColleague.rows) expect(rowMark(absentToday.view!, row)).toMatch(new RegExp(ROW_MARK));
+  });
+  test('who is at work today is a table of the shifts in the order of the schedule, by user name for the manager alone; the schedule and the absent stay as they were (D38)', async () => {
+    const { registry } = stack();
+    type Schedule = { date: string; onDuty: string[]; absent: unknown[]; rows: Array<Record<string, unknown>> };
+    const forManager = await registry.run<Schedule>(hillevi, 'hr.whoIsOn', {});
+    // The ward's roster of the day, as the schedule names it: a row per shift, in the same order, each employee by the
+    // user name Clew knows them by, so the name leads to the person. Lena is on the roster and on long sick leave:
+    // the roster says so, and who is away is hr.absentToday's.
+    expect(forManager.onDuty).toEqual([
+      'Hassan Ali 07:00–16:00',
+      'Lena Öhman 07:00–16:00',
+      'Omar Haddad 07:00–16:00',
+      'Aisha El Amin 12:00–20:00',
+    ]);
+    expect(forManager.rows).toEqual([
+      { person: 'hassan', name: 'Hassan Ali', start: '07:00', end: '16:00' },
+      { person: 'lena', name: 'Lena Öhman', start: '07:00', end: '16:00' },
+      { person: 'omar', name: 'Omar Haddad', start: '07:00', end: '16:00' },
+      { person: 'aisha', name: 'Aisha El Amin', start: '12:00', end: '20:00' },
+    ]);
+    expect(forManager.absent).toEqual([
+      { name: 'Lena Öhman', kind: 'sjukskriven' },
+      { name: 'Jonas Kask', kind: 'vab' },
+      { name: 'Erik Sandström', kind: 'sjuk' },
+    ]);
+    // A colleague reads the same shifts by name and time, with no key for anyone: the name is text, never a way to the
+    // person's page.
+    const forColleague = await registry.run<Schedule>(hassan, 'hr.whoIsOn', {});
+    expect(forColleague.onDuty).toEqual(forManager.onDuty);
+    expect(forColleague.rows).toEqual(forManager.rows.map(({ person: _, ...row }) => row));
+    expect(forColleague.absent).toEqual([
+      { name: 'En kollega', kind: 'sjukskriven' },
+      { name: 'En kollega', kind: 'vab' },
+      { name: 'En kollega', kind: 'sjuk' },
+    ]);
+    // The table names the employee as its subject and has no ref: a row is told from the others by a digest of what is
+    // drawn of it and the key, so the four rows have four marks.
+    const m = parseManifest(hrManifest, 'hr');
+    const whoIsOn = m.capabilities.find(c => c.name === 'hr.whoIsOn')!;
+    expect(whoIsOn.view).toEqual({
+      kind: 'table',
+      title: 'name',
+      subject: { entity: 'person', key: 'person' },
+      modelReads: 'summary',
+      noun: { one: 'schemalagd', other: 'schemalagda' },
+      empty: 'Ingen är schemalagd i dag.',
+      fields: [
+        { key: 'name', label: 'Namn' },
+        { key: 'start', label: 'Börjar' },
+        { key: 'end', label: 'Slutar' },
+      ],
+    });
+    for (const rows of [forManager.rows, forColleague.rows]) {
+      const marks = rows.map(row => rowMark(whoIsOn.view!, row));
+      for (const mark of marks) expect(mark).toMatch(new RegExp(ROW_MARK));
+      expect(new Set(marks).size).toBe(rows.length);
+    }
   });
   test('a write runs once per operation id, is read back by hr.lookup, refuses changed input under the same id, and is undone', async () => {
     const { registry } = stack();

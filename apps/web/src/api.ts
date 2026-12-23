@@ -37,6 +37,9 @@ import type {
   MeetingTimes,
   ConversationPage,
   WrittenTurn,
+  ConversationMaterial,
+  MaterialItem,
+  MaterialOffer,
 } from '@clew/contracts';
 import type {
   AddModelInput,
@@ -59,6 +62,12 @@ import type {
   AddConnectorInput,
   RefreshManifestInput,
   Area,
+  AssistantActivityPage,
+  AssistantMemoryInput,
+  AssistantOwn,
+  MandateGrant,
+  MandateView,
+  PersonalMandates,
   AssistantReach,
   AssistantReachInput,
   AssistantStatus,
@@ -85,6 +94,7 @@ import type {
   ConnectorSummary,
   ConversationEvent,
   ConversationInput,
+  RefreshAnswerInput,
   ConversationResponse,
   ExecutionSummary,
   ItemEvents,
@@ -155,6 +165,8 @@ import type {
   EntitySummary,
   RecordActions,
   RecordDraftRef,
+  StandaloneActionInput,
+  StandaloneActions,
   Subject,
 } from '@clew/contracts';
 import type {
@@ -169,6 +181,39 @@ import type {
   BoardingStartBody,
   BoardingSuggestionsOutput,
 } from '@clew/contracts';
+
+import type {
+  EntranceAssistants,
+  EntranceFigureValue,
+  EntranceListing,
+  EntranceOverview,
+  EntrancePageReading,
+  EntranceReading,
+  EntranceTools,
+  FavouriteInputType,
+  FavouritesAnswer,
+  FavouriteSourcesAnswer,
+  FavouriteStarred,
+} from '@clew/contracts/entrances';
+import type {
+  ToolPage,
+  ToolRunChanged,
+  ToolRunInput,
+  ToolRunRefused,
+  ToolRunResult,
+  ToolRunStarted,
+  ToolRunStateAnswer,
+} from '@clew/contracts/tools-api';
+
+import type {
+  EntranceAdminList,
+  EntranceAdminView,
+  EntranceChangeInputType,
+  EntranceCreateInputType,
+  EntranceEditorsInputType,
+  EntranceOffers,
+  EntrancePublishInputType,
+} from '@clew/contracts/entrances';
 
 import { ApiError } from './api-error';
 import { matrixQuery } from './competence-address';
@@ -203,12 +248,25 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
  * the response body. Each step and text delta goes to `onEvent`; the finished turn resolves, the server's Swedish error
  * rejects as an ApiError, and `signal` is Stoppa (the fetch aborts, the server stops the turn and writes nothing).
  */
-async function converseStream(
-  input: ConversationInput,
+const converseStream = (input: ConversationInput, onEvent: (event: TurnEvent) => void, signal?: AbortSignal) =>
+  turnStream('/api/conversation/stream', input, onEvent, signal);
+/** "Uppdatera svaret" (D181), answered as a question's turn is, except that it never ends as an offer. */
+async function refreshStream(
+  input: RefreshAnswerInput,
+  onEvent: (event: TurnEvent) => void,
+  signal?: AbortSignal,
+): Promise<ConversationResponse> {
+  const response = await turnStream('/api/conversation/refresh', input, onEvent, signal);
+  if ('offer' in response) throw new ApiError(502, 'Tjänsten svarade oväntat.');
+  return response;
+}
+async function turnStream(
+  path: string,
+  input: ConversationInput | RefreshAnswerInput,
   onEvent: (event: TurnEvent) => void,
   signal?: AbortSignal,
 ): Promise<ConversationResponse | { offer: HandoverAssistant; held?: 'person' | 'card' }> {
-  const response = await sessionFetch('/api/conversation/stream', {
+  const response = await sessionFetch(path, {
     method: 'POST',
     body: JSON.stringify(input),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
@@ -268,6 +326,25 @@ async function converseStream(
   throw new ApiError(502, 'Svaret bröts innan det var klart. Försök igen.');
 }
 const post = <T>(path: string, body?: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
+/** A tool's own address under `/api/tools` (D179): the connector that has it and the source's key for it. */
+const toolPath = (connector: string, tool: string) =>
+  `/api/tools/${encodeURIComponent(connector)}/${encodeURIComponent(tool)}`;
+/** What a press of a tool's button answers that the page draws: the run, a refusal of the values, or a changed tool. */
+export type ToolStartAnswer =
+  | { kind: 'started'; started: ToolRunStarted }
+  | { kind: 'refused'; refused: ToolRunRefused }
+  | { kind: 'changed'; changed: ToolRunChanged };
+/** What a read of a run's result answers that the page draws: the result, or the tool published again since the run. */
+export type ToolResultAnswer = { kind: 'result'; result: ToolRunResult } | { kind: 'changed'; changed: ToolRunChanged };
+/** One document of a run's result, by the revisions its DocumentBundle named (`ToolDocumentQuery`). */
+export interface ToolDocumentRequest {
+  connector: string;
+  tool: string;
+  run: string;
+  document: string;
+  revision: string;
+  documentRevision: string;
+}
 /**
  * A file the server makes from what a body asks (a search's result, D121): its bytes and the name the server gave it.
  * Errors carry the server's Swedish message, as `call`'s do.
@@ -417,6 +494,159 @@ export const api = {
       }),
     effect: (read: string, input: Record<string, unknown>, capability: string, values: AskValues) =>
       post<EffectPreview>(`/api/records/${encodeURIComponent(read)}/effect`, { input, capability, values }),
+  },
+  /**
+   * Actions that stand by themselves, about nobody (the system design for entrances, section 3): `list` the ones the
+   * reader may start, each with what it asks; `start` makes a propose's card with its answers (an execute's card waits
+   * for the decision); `decide` makes an execute's card with the human decision in it, from the action dialog's last
+   * button; `effect` reads "Det här händer" before anything exists. One the reader may not start answers 404, as an
+   * unknown address.
+   */
+  actions: {
+    list: () => call<StandaloneActions>('/api/actions'),
+    start: (capability: string, values?: AskValues) =>
+      post<EntityActionStarted>('/api/actions', {
+        capability,
+        ...(values ? { values } : {}),
+      } satisfies StandaloneActionInput),
+    decide: (capability: string, values: AskValues) =>
+      post<EntityActionStarted>('/api/actions/decide', { capability, values } satisfies StandaloneActionInput),
+    effect: (capability: string, values: AskValues) =>
+      post<EffectPreview>('/api/actions/effect', { capability, values } satisfies StandaloneActionInput),
+  },
+  /**
+   * Audience entrances as a reader has them (D178): the published ones the reader may read, one resolved for them (an
+   * entrance outside their audience, unpublished or unknown is the same 404), and what is read after its first answer,
+   * one figure's value at a time and the assistants the reader may ask.
+   */
+  entrances: {
+    list: () => call<EntranceListing>('/api/entrances'),
+    /** Every published entrance, for everyone signed in: what the person has of each, and whether they make new ones. */
+    overview: () => call<EntranceOverview>('/api/entrances/overview'),
+    read: (slug: string) => call<EntranceReading>(`/api/entrances/${encodeURIComponent(slug)}`),
+    figure: (slug: string, key: string, signal?: AbortSignal) =>
+      call<EntranceFigureValue>(
+        `/api/entrances/${encodeURIComponent(slug)}/figures/${encodeURIComponent(key)}`,
+        signal ? { signal } : undefined,
+      ),
+    assistants: (slug: string, signal?: AbortSignal) =>
+      call<EntranceAssistants>(
+        `/api/entrances/${encodeURIComponent(slug)}/assistants`,
+        signal ? { signal } : undefined,
+      ),
+    /** The entrance's tools the reader may run, each where it is drawn (D179 item 2), read after the first answer. */
+    tools: (slug: string, signal?: AbortSignal) =>
+      call<EntranceTools>(`/api/entrances/${encodeURIComponent(slug)}/tools`, signal ? { signal } : undefined),
+    /** One guidance page of the entrance, resolved for the reader (D178 item 8). */
+    page: (slug: string, page: string) =>
+      call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
+  },
+  /**
+   * The person's stars ("Mina verktyg"): the starred things resolved for them now, in the order starred, and one star
+   * added or taken away, answered with their stars in that entrance after the change.
+   */
+  favourites: {
+    list: () => call<FavouritesAnswer>('/api/favourites'),
+    /** The starred assistants and tools resolved by asking their sources: what the first answer left pending. */
+    sources: () => call<FavouriteSourcesAnswer>('/api/favourites/sources'),
+    star: (input: FavouriteInputType) => put<FavouriteStarred>('/api/favourites', input),
+  },
+  /**
+   * Tools of connected systems (D179), as the person: the declaration a tool's page is drawn from, a run started by a
+   * press and asked about until it ends, its result, a document's bytes and the release that lets the source erase it.
+   * Nothing of a run is kept in the browser beyond the page (`queries.ts`).
+   */
+  tools: {
+    page: (connector: string, tool: string) => call<ToolPage>(toolPath(connector, tool)),
+    /**
+     * A press of the tool's button: 200 with the run, 400 a refusal of the values (with the fields it is about, when it
+     * names any), 409 a tool published again since the form was drawn (with its new declaration). Every other answer
+     * throws, as `call` does; a 400 and a 409 are answers the page draws.
+     */
+    start: async (connector: string, tool: string, input: ToolRunInput): Promise<ToolStartAnswer> => {
+      const response = await sessionFetch(`${toolPath(connector, tool)}/runs`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      let data: unknown;
+      try {
+        const text = await response.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
+      }
+      if (response.ok) return { kind: 'started', started: data as ToolRunStarted };
+      if (response.status === 409 && (data as ToolRunChanged | null)?.changed === true)
+        return { kind: 'changed', changed: data as ToolRunChanged };
+      if (response.status === 400) {
+        const refused = data as Partial<ToolRunRefused> | null;
+        return {
+          kind: 'refused',
+          refused: {
+            error: refused?.error ?? 'Uppgifterna togs inte emot.',
+            ...(refused?.fields ? { fields: refused.fields } : {}),
+          },
+        };
+      }
+      const failure = data as { error?: string; code?: string } | null;
+      throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    },
+    state: (connector: string, run: string, signal?: AbortSignal) =>
+      call<ToolRunStateAnswer>(
+        `/api/tools/${encodeURIComponent(connector)}/runs/${encodeURIComponent(run)}`,
+        signal ? { signal } : undefined,
+      ),
+    /**
+     * A run's result, with the version of the form it was started from (`ToolResultQuery`): a 409 says that the tool
+     * was published again since and its result no longer fits, with the new declaration, as a start's does.
+     */
+    result: async (connector: string, tool: string, run: string, version?: string): Promise<ToolResultAnswer> => {
+      const query = version ? `?${new URLSearchParams({ version })}` : '';
+      const response = await sessionFetch(
+        `${toolPath(connector, tool)}/runs/${encodeURIComponent(run)}/result${query}`,
+      );
+      let data: unknown;
+      try {
+        const text = await response.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
+      }
+      if (response.ok) return { kind: 'result', result: data as ToolRunResult };
+      if (response.status === 409 && (data as ToolRunChanged | null)?.changed === true)
+        return { kind: 'changed', changed: data as ToolRunChanged };
+      const failure = data as { error?: string; code?: string } | null;
+      throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    },
+    /** A document of a run's result, its bytes (D179 item 10): 404 once the run is erased. */
+    document: async (request: ToolDocumentRequest, signal: AbortSignal): Promise<ArrayBuffer> => {
+      const q = new URLSearchParams({ revision: request.revision, documentRevision: request.documentRevision });
+      const response = await sessionFetch(
+        `${toolPath(request.connector, request.tool)}/runs/${encodeURIComponent(request.run)}/documents/${encodeURIComponent(request.document)}?${q}`,
+        { signal },
+      );
+      if (!response.ok) {
+        let message = 'Dokumentet kunde inte hämtas.';
+        try {
+          message = ((await response.json()) as { error?: string }).error ?? message;
+        } catch {
+          /* no JSON */
+        }
+        throw new ApiError(response.status, message);
+      }
+      return response.arrayBuffer();
+    },
+    /**
+     * Lets the source erase a run that is not kept (D179 item 9). Sent with `keepalive`, so it is still sent when the
+     * page is left; nothing waits for it, and a failure is the source's 15 minutes' to catch.
+     */
+    release: (connector: string, run: string) => {
+      void sessionFetch(`/api/tools/${encodeURIComponent(connector)}/runs/${encodeURIComponent(run)}/release`, {
+        method: 'POST',
+        keepalive: true,
+      }).catch(() => undefined);
+    },
   },
   /**
    * Utvecklingssamtal (D96 items 7 to 9): the two composites of Clew's core connector and the built-in module's writes.
@@ -642,11 +872,41 @@ export const api = {
   itemEvents: (id: string) => call<ItemEvents>(`/api/threads/${id}/events`),
   converse: (input: ConversationInput) => post<ConversationResponse>('/api/conversation', input),
   converseStream,
+  refreshStream,
   /**
    * The conversation's page shows a conversation asked beside a page (D141 rule 6): it is marked opened once, and from
    * then on it is among Ny fråga's latest. Answers the conversation as it stands; another person's is a 404.
    */
   conversationOpened: (id: string) => post<Thread>(`/api/conversations/${encodeURIComponent(id)}/opened`),
+  /**
+   * A conversation's working material (D176 item 5): what the person may hand the assistant (no `offer`, nothing), a
+   * file's bytes as the body with its name in a header, what a space holds before a conversation knows it, what a
+   * conversation's holds now with what it no longer has, and one item taken away. The space is a random key, never the
+   * material; a refusal carries the server's Swedish sentence as any other call's.
+   */
+  material: {
+    offer: () => call<{ offer?: MaterialOffer }>('/api/conversation/material/offer'),
+    put: (file: File, space?: string) =>
+      call<{ space: string; item: MaterialItem }>(
+        '/api/conversation/material' + (space ? '?space=' + encodeURIComponent(space) : ''),
+        {
+          method: 'POST',
+          body: file,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+        },
+      ),
+    space: (space: string) =>
+      call<ConversationMaterial>('/api/conversation/material?space=' + encodeURIComponent(space)),
+    ofConversation: (id: string) =>
+      call<{ material?: ConversationMaterial }>(`/api/conversations/${encodeURIComponent(id)}/material`),
+    remove: (space: string, item: string) =>
+      call<unknown>(`/api/conversation/material?space=${encodeURIComponent(space)}&item=${encodeURIComponent(item)}`, {
+        method: 'DELETE',
+      }),
+  },
   /** What `@` can point at: the words typed after it and the refs in view, in the body (what is typed is often a name). */
   objects: (q: string, near: string[] = []) => post<{ objects: ClewObject[] }>('/api/objects', { q, near }),
   verbs: (id: string) => call<{ verbs: Verb[] }>(`/api/threads/${id}/verbs`),
@@ -656,6 +916,24 @@ export const api = {
   handoverAssistants: () => call<{ assistants: HandoverAssistant[] }>('/api/assistant/handover'),
   /** What the assistant may fill in for what stands open (D138 item 7); a read, posted for the record's input. */
   assistantReach: (input: AssistantReachInput) => post<AssistantReach>('/api/assistant/reach', input),
+  /**
+   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders, standing tasks
+   * and notes now and whether the assistant may keep new notes, one of them taken away by the person, the switch for new
+   * notes, and what the assistant did for the person without their press, a page at a time (`after` is the page
+   * before's `next`). A removal answers 204; one that is not there any more a 404 with the server's Swedish sentence.
+   */
+  assistantOwn: {
+    mandates: () => call<PersonalMandates>('/api/assistant/mandates'),
+    grant: (input: MandateGrant) => post<MandateView>('/api/assistant/mandates', input),
+    revoke: (id: string) => del<unknown>('/api/assistant/mandates/' + encodeURIComponent(id)),
+    read: () => call<AssistantOwn>('/api/assistant/own'),
+    removeReminder: (id: string) => del<unknown>(`/api/assistant/reminders/${encodeURIComponent(id)}`),
+    removeTask: (id: string) => del<unknown>(`/api/assistant/tasks/${encodeURIComponent(id)}`),
+    removeNote: (id: string) => del<unknown>(`/api/assistant/notes/${encodeURIComponent(id)}`),
+    memory: (input: AssistantMemoryInput) => put<AssistantMemoryInput>('/api/assistant/memory', input),
+    activity: (after: string | null) =>
+      call<AssistantActivityPage>('/api/assistant/activity' + (after ? '?after=' + encodeURIComponent(after) : '')),
+  },
   /** The person's own model in the composer (D24); null goes back to the default. */
   chooseModel: (modelId: string | null) => patch<AssistantStatus>('/api/assistant/model', { modelId }),
   today: () => call<TodayView>('/api/today'),
@@ -802,6 +1080,25 @@ export const api = {
       put<YearPlanAdminView>(`/api/admin/year-plan/${encodeURIComponent(id)}`, { revision, entry }),
     removeYearPlanEntry: (id: string, revision: number) =>
       del<YearPlanAdminView>(`/api/admin/year-plan/${encodeURIComponent(id)}?revision=${revision}`),
+    // Ingångar (D178): the entrances the person keeps, one draft, what they may place, and its changes.
+    entrances: () => call<EntranceAdminList>('/api/admin/entrances'),
+    createEntrance: (input: EntranceCreateInputType) => post<EntranceAdminView>('/api/admin/entrances', input),
+    entrance: (slug: string) => call<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}`),
+    entranceOffers: (slug: string) => call<EntranceOffers>(`/api/admin/entrances/${encodeURIComponent(slug)}/offers`),
+    changeEntrance: (slug: string, input: EntranceChangeInputType) =>
+      call<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}/draft`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    publishEntrance: (slug: string, input: EntrancePublishInputType) =>
+      post<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}/publish`, input),
+    entranceEditors: (slug: string, input: EntranceEditorsInputType) =>
+      call<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}/editors`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    removeEntrance: (slug: string, id: string) =>
+      del<Record<string, never>>(`/api/admin/entrances/${encodeURIComponent(slug)}?id=${encodeURIComponent(id)}`),
     connector: (id: string) => call<ConnectorDetail>(`/api/admin/connectors/${id}`),
     add: (input: AddConnectorInput) =>
       post<{ connector: ConnectorDetail; report: CheckReport }>('/api/admin/connectors', input),

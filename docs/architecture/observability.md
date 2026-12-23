@@ -98,7 +98,7 @@ from `CLEW_EXECUTOR_ID` (the same name the durable engine uses), else the host n
 | Variable | Default | Effect |
 |---|---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Where traces and metrics go, OTLP/HTTP (`http://otel:4318` in the development stack) |
-| `CLEW_MODEL_TELEMETRY_CONTENT` | unset | `true` puts prompts, completions and tool arguments on the model spans. Development stacks only |
+| `CLEW_MODEL_TELEMETRY_CONTENT` | unset | `true` puts prompts, completions and tool arguments on the model spans, among them the values the assistant fills in for a prepared tool start (`clew.prepare`), which Clew otherwise keeps only in the answer's stored message. Development stacks only |
 | `CLEW_RELEASE`, `CLEW_EXECUTOR_ID` | unset, host name | The resource's version and instance id |
 
 The standard `OTEL_*` variables of the OpenTelemetry SDK (headers, protocol, sampler) work as documented upstream.
@@ -127,20 +127,26 @@ text, such as one of the durable engine's own, is passed on as it is. The tests 
 
 Beside the message and the audit row every turn writes, a turn sent to a model records
 `MessageMeta.modelCall` ([contracts](../../packages/contracts/src/index.ts), `ModelCallSchema`), whether the model
-answered or the router answered in its place; a call that failed has what is known of it (the provider, the wall time
-and the trace):
+answered or the router answered in its place; a call that failed has what is known of it (the provider, the wall time,
+the trace and, for a model that uses tools, the three counts of its tool list):
 
 | Field | Meaning |
 |---|---|
 | `providerId` | The administered provider (D24) |
 | `durationMs` | Wall time of the model call by the deps' clock |
-| `steps` | Model steps in the turn (at most five: four that may call tools and the answer) |
+| `steps` | Model steps in the turn: at most five, four that may call tools and the answer, and up to two more for steps in which the model searched the catalogue with `clew.find`, when it was offered ([the assistant and the catalogue](assistant-and-catalogue.md#keeping-the-models-tool-list-short)) |
 | `inputTokens`, `outputTokens` | The wire's usage report, when the provider gives one |
 | `finishReason` | How the model stopped |
 | `traceId` | The OpenTelemetry trace, when the turn was traced |
+| `tools` | How many tool definitions the turn's first step carried: the reads it was handed and the turn's own tools ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 4). Only for a model that uses tools |
+| `toolChars` | How many characters those definitions are: their names, descriptions and input schemas as Clew hands them to the generator |
+| `indexed` | How many of the person's reads stood in the prompt's index instead of being carried, to be found with `clew.find`; 0 when every read fit within the budget |
 
 The same record is in the audit row's `details.modelCall`, so a reader goes from an answer in a conversation to its
-audit row to its trace in the backend. The audit row also lists the reads the turn made through the registry,
+audit row to its trace in the backend. The turn that starts a conversation may also ask the model for its title
+([`title.ts`](../../apps/server/src/assistant/title.ts)): what that call cost is `titleCall` beside it, on the message
+and in the audit row, with the same fields as far as they are known (the provider and the wall time also when it
+failed), and never the title or the question. The audit row also lists the reads the turn made through the registry,
 `details.reads`: each capability with how many rows it answered, or that it failed (refused or not answered), never a
 row ([D122](../decisions/D122-the-assistant-may-read-and-propose-whatever-the-person-who-asks-may-and-adding-a-model-is-answering-for-it.md)
 item 8). Every such read is made with `caller: 'assistant'`, so a source that logs reads of people (the competence read
@@ -148,7 +154,7 @@ log) records that the assistant made it for the person. When a configured model 
 `MessageMeta.fallbackReason` and `details.fallbackReason` carry the wire's words, cut to 200 characters, and
 `details.model` names the model the turn was sent to. A work item a model's propose started is named in the turn's
 row (`details.started`), and its own `thread.started` row says the assistant started it (`by: 'assistant'`) and with
-which model. A turn that ends without an answer saves no conversation, but when it called a model, read anything or
+which model. Each assistant of another system that Clew's assistant consulted in a turn has a row of its own, `conversation.consulted`, committed with the turn: the assistant, its connection, new or continued exchange, how many sources it cited, how long it took and whether it was cut or failed, never a word of the question or the answer; a turn whose question was held from the assistants says `assistantHeld` (`person` or `card`) in its own row. A turn that ends without an answer saves no conversation, but when it called a model, read anything or
 started a work item it writes one row, `conversation.stopped` (the person pressed Stoppa), `conversation.offered`
 (the model suggested another system's assistant) or `conversation.failed` (the turn threw, with the error's class
 name as `failure`, never its message), about the conversation or, before there is one, about the person, with the

@@ -61,7 +61,8 @@ export function seed(today) {
       frame: 32_550_000,
       outcome: 31_900_000,
       forecast: 38_110_000,
-      driver: 'vikarier −710 tkr',
+      // Without a sign: the reads say in words, or by their own sign, which side of the budget it is on.
+      driver: 'vikarier, 710 tkr',
     },
   ];
   return { seededOn: today, invoices, budgets };

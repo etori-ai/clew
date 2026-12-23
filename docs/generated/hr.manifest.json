@@ -94,7 +94,7 @@
       "name": "hr.whoIsOn",
       "kind": "read",
       "title": "Vem är på plats i dag?",
-      "description": "Vilka i enheten som arbetar i dag enligt schemat, och vilka som är frånvarande.",
+      "description": "Enhetens schema i dag: vilka som arbetar och mellan vilka tider. Vilka som är frånvarande och varför finns i Frånvarande i dag.",
       "model": true,
       "scope": {},
       "input": {
@@ -133,14 +133,156 @@
               ],
               "additionalProperties": false
             }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "string"
+                },
+                "end": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
           "date",
           "onDuty",
-          "absent"
+          "absent",
+          "rows"
         ],
         "additionalProperties": false
+      },
+      "view": {
+        "kind": "table",
+        "title": "name",
+        "subject": {
+          "entity": "person",
+          "key": "person"
+        },
+        "modelReads": "summary",
+        "noun": {
+          "one": "schemalagd",
+          "other": "schemalagda"
+        },
+        "empty": "Ingen är schemalagd i dag.",
+        "fields": [
+          {
+            "key": "name",
+            "label": "Namn"
+          },
+          {
+            "key": "start",
+            "label": "Börjar"
+          },
+          {
+            "key": "end",
+            "label": "Slutar"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hr.absentToday",
+      "kind": "read",
+      "title": "Frånvarande i dag",
+      "description": "Vilka i enheten som är frånvarande i dag och varför: sjuk, sjukskriven eller vård av barn. Namnen visas bara för enhetens chef.",
+      "model": true,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^hr:absence:"
+                },
+                "person": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "date",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "view": {
+        "kind": "table",
+        "title": "name",
+        "ref": "ref",
+        "subject": {
+          "entity": "person",
+          "key": "person"
+        },
+        "modelReads": "summary",
+        "noun": {
+          "one": "frånvarande",
+          "other": "frånvarande"
+        },
+        "empty": "Ingen är frånvarande i dag.",
+        "fields": [
+          {
+            "key": "name",
+            "label": "Namn"
+          },
+          {
+            "key": "kind",
+            "label": "Frånvaro"
+          },
+          {
+            "key": "from",
+            "label": "Sedan",
+            "format": "date"
+          }
+        ]
       }
     },
     {

@@ -167,4 +167,30 @@ describe("a work item's Händelser (D112 item 4)", () => {
     expect(by({ by: 'assistant' })).toEqual([['clew', 'created']]);
     expect(by({})).toEqual([['you', 'created']]);
   });
+
+  test('a decision the server made for the assistant under a rule is Clew’s; the person’s undo of it is theirs', () => {
+    const rows = [
+      {
+        actor: 'assistant:turn',
+        action: 'thread.decision_approved',
+        subject: 'thread:x',
+        at: T0,
+        details: { executionId: 'e1', operation: 'desk.report', compensates: null, by: 'assistant', owner: 'hillevi' },
+      },
+      {
+        actor: 'person:hillevi',
+        action: 'thread.decision_approved',
+        subject: 'thread:x',
+        at: T0,
+        details: { executionId: 'e2', operation: 'desk.withdraw', compensates: 'e1' },
+      },
+    ];
+    const events = itemEvents(
+      rows,
+      { actions: [{ capability: 'desk.report', label: 'Anmäl' }] as never },
+      'person:hillevi',
+    );
+    expect(events.map(e => [e.by, e.kind])).toContainEqual(['clew', 'decided']);
+    expect(events.map(e => [e.by, e.kind])).toContainEqual(['you', 'undo-decided']);
+  });
 });

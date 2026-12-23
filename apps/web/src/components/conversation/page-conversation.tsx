@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'r
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
+  OPEN_PAGE_KEY_MAX,
   OPEN_THING_INPUT_MAX,
   stableJson,
   type Chip,
@@ -72,8 +73,9 @@ export interface PageSubject extends ThingSubject {
    */
   cannotRead?: readonly string[] | undefined;
   /**
-   * The thing that stands open on the page (D136 item 1): a person, a unit or a record, sent with every question so the
-   * server can resolve it as the asker. A work item and a calendar entry have none: they go as their chip (`beside`).
+   * The thing that stands open on the page (D136 item 1): a person, a unit, a record or the page itself where it holds
+   * several things (`pageThing`), sent with every question so the server can resolve it as the asker. A work item and a
+   * calendar entry have none: they go as their chip (`beside`).
    */
   thing?: OpenThing | undefined;
 }
@@ -323,6 +325,26 @@ export function recordThing(capability: string, input: Record<string, unknown>):
 }
 
 /**
+ * A page that holds several things as the thing that stands open (D136 item 1): the page by its subject's key (an
+ * entrance, `entrance:<slug>`; a guidance page, `entrance-page:<entrance>/<page>`) and the part of it shown (an
+ * entrance's view, as `?view=` holds it), so the server can tell the assistant what is on it, read for the asker. Only
+ * which page: nothing it shows is sent. None where the key is longer than the server takes (`OPEN_PAGE_KEY_MAX`).
+ */
+export function pageThing(key: string, part?: string | null): OpenThing | undefined {
+  return key.length <= OPEN_PAGE_KEY_MAX ? { kind: 'page', page: key, ...(part ? { part } : {}) } : undefined;
+}
+/**
+ * A page's subject with the page itself as what stands open (`pageThing`): every question asked in its pane goes with
+ * the page's key and the part shown, which the conversation the first one starts keeps (`AskedBeside.thing`). The
+ * subject's key stays the page's, so one conversation is about the page whichever part is shown; the part says only
+ * what the model is told is open now.
+ */
+export function withPageThing(subject: PageSubject | null, part?: string | null): PageSubject | null {
+  const thing = subject && pageThing(subject.key, part);
+  return subject && thing ? { ...subject, thing } : subject;
+}
+
+/**
  * A work item's page and its review (D136 item 1, board AskArende): about the item, by the key "Fråga assistenten" has
  * always asked it under (`thread:<id>`), so a conversation asked about it before is found again; its chip stands open
  * (`beside`) and the item stands beside the conversation it opens as (`?card=`). No `thing`: the chip is how a work item
@@ -551,9 +573,10 @@ export function usePageConversation(
 }
 
 /**
- * "Öppna som samtal" (D141 rules 6 and 10): where the conversation beside a page continues at full size, its page with
- * the subject beside it where a thing can stand there (`subject.search`); before anything is asked, a new conversation
- * about the subject. Null while an answer is on its way, since leaving the page would stop it.
+ * "Öppna i Min AI" (D141 rules 6 and 10, named for D176 item 10): where the conversation beside a page continues at
+ * full size, its page with the subject beside it where a thing can stand there (`subject.search`); before anything is
+ * asked, a new conversation about the subject. Null while an answer is on its way, since leaving the page would stop
+ * it.
  */
 export function useOpenAsConversation(
   talk: PageConversation,
@@ -625,8 +648,8 @@ function Explains({ reach }: { reach: PaneReach }) {
           <ReachList title="Det här kan jag inte läsa" mark={LockClosedIcon} rows={reach.cannotRead} />
         )}
         <Text as="p" type="supporting" color="secondary">
-          Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna som samtal ger frågan hela sidan,
-          och samtalet finns sedan under Samtal.
+          Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna i Min AI ger frågan hela sidan,
+          och samtalet finns sedan i Min AI.
         </Text>
       </VStack>
     </Card>
@@ -641,7 +664,7 @@ function Explains({ reach }: { reach: PaneReach }) {
  * and leads to the conversation: before anything is asked it says what the assistant can do here (`Explains`, D138 item
  * 7), with what it may fill in for what stands open as the server answers it (`assistantReachQuery`, the turn's own
  * rules). In a page's own pane under a picked thing (Att göra's item, Kalender's entry) there is nothing before the box:
- * the part is as low as the box until something is asked, and "Öppna som samtal" (`useOpenAsConversation`) stands at
+ * the part is as low as the box until something is asked, and "Öppna i Min AI" (`useOpenAsConversation`) stands at
  * the head of the region once there is a conversation to open. The box keeps its place in the tree from the first state
  * to the conversation, so the focus and the words in it stay. `prepared` draws what the page puts under an answer that
  * prepared one of its decisions (Kalender's "Använd tiden", D140). The region fills what its parent leaves it.
@@ -680,7 +703,7 @@ export function PageTalk({
   const opener =
     open && !headed && conversation ? (
       <Link href={open.href} type="supporting" color="secondary" {...(open.onClick ? { onClick: open.onClick } : {})}>
-        Öppna som samtal
+        Öppna i Min AI
       </Link>
     ) : null;
   return (

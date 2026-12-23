@@ -127,7 +127,8 @@ from here on; the board is the reference for order and words, never for its inli
    of `SiteMenuPlace` and `SiteMenuLink`); without one there is no link, and Clew never makes up the address.
 6. **Kept, under Verktygslådan.** Mina ärenden, the person's own action points and Sedan i går, with their components.
 7. **Not built.** "Anpassa startsidan" (the owner's one exception to Hem10): no control and no setting. "Min AI" has no
-   surface of its own: it is the box and Samtal. No suggestion chips under the box, no news authoring, no pictures and no
+   surface of its own: it is the box and Samtal (changed 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 10: Min AI is the place's name and a
+   window of its own; not built). No suggestion chips under the box, no news authoring, no pictures and no
    carousel.
 
 **Amended 2026-11-12: a work item opened from Hem opens beside Hem, and a notice reads as a notice.** The product owner
